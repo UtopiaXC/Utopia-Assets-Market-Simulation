@@ -11,6 +11,7 @@ import {
   NButton,
   NSpace,
   NSwitch,
+  NInputNumber,
   NBreadcrumb,
   NBreadcrumbItem,
   NTag,
@@ -68,6 +69,181 @@ const showEvents = ref(true)
 const showInfluenceModal = ref(false)
 const selectedTrade = ref<any>(null)
 const selectedInfluenceData = ref<any[]>([])
+const periodStartDay = ref(1)
+const periodEndDay = ref(1)
+
+const maxHistoryDay = computed(() => {
+  const hist = traderData.value?.history || []
+  return hist.length > 0 ? Number(hist[hist.length - 1].day || hist.length) : 1
+})
+
+const minHistoryDay = computed(() => {
+  const hist = traderData.value?.history || []
+  return hist.length > 0 ? Number(hist[0].day || 1) : 1
+})
+
+watch(() => traderData.value?.history, (hist) => {
+  if (Array.isArray(hist) && hist.length > 0) {
+    const firstD = Number(hist[0].day || 1)
+    const lastD = Number(hist[hist.length - 1].day || hist.length)
+    if (periodEndDay.value <= 1 || periodEndDay.value > lastD || periodStartDay.value < firstD || periodStartDay.value > periodEndDay.value) {
+      periodStartDay.value = firstD
+      periodEndDay.value = lastD
+    }
+  }
+})
+
+watch([() => store.currentSimulation, traderId], () => {
+  periodStartDay.value = 1
+  periodEndDay.value = 1
+})
+
+function resetTraderPeriod() {
+  periodStartDay.value = minHistoryDay.value
+  periodEndDay.value = maxHistoryDay.value
+}
+
+// Total PnL & Total Return up to store.currentDay relative to initial recorded assets
+const totalPerformanceSummary = computed(() => {
+  const hist = traderData.value?.history || []
+  const currentAssets = traderData.value?.currentMetrics?.totalAssets
+  if (hist.length === 0 || currentAssets === null || currentAssets === undefined) {
+    return null
+  }
+  const initialAssets = Number(hist[0].totalAssets || 0)
+  const pnl = Number(currentAssets) - initialAssets
+  const returnPct = initialAssets > 0 ? (pnl / initialAssets) * 100 : 0
+  return { initialAssets, pnl, returnPct }
+})
+
+// Period Analytics (from periodStartDay to periodEndDay)
+const periodPerformanceStats = computed(() => {
+  const hist = traderData.value?.history || []
+  if (hist.length === 0) return null
+
+  const sDay = Math.min(periodStartDay.value, periodEndDay.value)
+  const eDay = Math.max(periodStartDay.value, periodEndDay.value)
+  const slice = hist.filter((d: any) => Number(d.day) >= sDay && Number(d.day) <= eDay)
+  if (slice.length === 0) return null
+
+  const firstIdx = hist.findIndex((d: any) => Number(d.day) === Number(slice[0].day))
+  const startBase = firstIdx > 0 ? Number(hist[firstIdx - 1].totalAssets || 0) : Number(slice[0].totalAssets || 0)
+  const endAssets = Number(slice[slice.length - 1].totalAssets || 0)
+  const periodPnl = endAssets - startBase
+  const periodReturnPct = startBase > 0 ? (periodPnl / startBase) * 100 : 0
+
+  let highAssets = -Infinity
+  let highDay = slice[0].day
+  let lowAssets = Infinity
+  let lowDay = slice[0].day
+  let runningPeak = startBase > 0 ? startBase : Number(slice[0].totalAssets || 0)
+  let maxDrawdownPct = 0
+  let winDays = 0
+  let evalDays = 0
+  const dailyReturns: number[] = []
+
+  for (let i = 0; i < slice.length; i++) {
+    const val = Number(slice[i].totalAssets || 0)
+    const prevVal = i > 0 ? Number(slice[i - 1].totalAssets || 0) : startBase
+    if (val > highAssets) { highAssets = val; highDay = slice[i].day }
+    if (val < lowAssets) { lowAssets = val; lowDay = slice[i].day }
+    if (val > runningPeak) runningPeak = val
+    if (runningPeak > 0) {
+      const dd = ((runningPeak - val) / runningPeak) * 100
+      if (dd > maxDrawdownPct) maxDrawdownPct = dd
+    }
+    if (prevVal > 0 && (i > 0 || firstIdx > 0)) {
+      const r = (val - prevVal) / prevVal
+      dailyReturns.push(r)
+      evalDays++
+      if (val > prevVal) winDays++
+    }
+  }
+
+  let dailySharpe = 0
+  if (dailyReturns.length >= 2) {
+    const meanR = dailyReturns.reduce((a, b) => a + b, 0) / dailyReturns.length
+    const varR = dailyReturns.reduce((a, b) => a + (b - meanR) * (b - meanR), 0) / dailyReturns.length
+    const stdR = Math.sqrt(varR)
+    if (stdR > 1e-12) {
+      dailySharpe = (meanR / stdR) * Math.sqrt(250)
+    }
+  }
+
+  const periodTrades = trades.value.filter((t: any) => Number(t.day) >= sDay && Number(t.day) <= eDay)
+  let buyCount = 0
+  let sellCount = 0
+  let turnover = 0
+  for (const tr of periodTrades) {
+    if (tr.buyerId === traderId.value) buyCount++
+    if (tr.sellerId === traderId.value) sellCount++
+    turnover += Number(tr.price || 0) * Number(tr.quantity || 0)
+  }
+
+  const winRatePct = evalDays > 0 ? (winDays / evalDays) * 100 : 0
+
+  return {
+    dayCount: slice.length,
+    startBase,
+    endAssets,
+    periodPnl,
+    periodReturnPct,
+    highAssets,
+    highDay,
+    lowAssets,
+    lowDay,
+    maxDrawdownPct,
+    winDays,
+    evalDays,
+    winRatePct,
+    buyCount,
+    sellCount,
+    totalTrades: periodTrades.length,
+    turnover,
+    dailySharpe
+  }
+})
+
+// Cumulative return (%) timeline chart
+const cumulativeReturnOption = computed(() => {
+  const hist = traderData.value?.history || []
+  if (hist.length === 0) return {}
+  const base = Number(hist[0].totalAssets || 0)
+  const days = hist.map((d: any) => d.day)
+  const returnsPct = hist.map((d: any) => base > 0 ? ((Number(d.totalAssets || 0) - base) / base) * 100 : 0)
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
+
+  return {
+    backgroundColor: 'transparent',
+    tooltip: {
+      trigger: 'axis',
+      formatter: (params: any) => {
+        if (!Array.isArray(params) || params.length === 0) return ''
+        const p = params[0]
+        const val = Number(p.value || 0)
+        const sign = val > 0 ? '+' : ''
+        return `Day ${p.axisValue}<br/>Cumulative Return: ${sign}${val.toFixed(2)}%`
+      }
+    },
+    grid: { left: '12px', right: '16px', top: '14%', bottom: '10%', containLabel: true },
+    xAxis: { type: 'category', data: days },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      splitLine: { lineStyle: { color: '#333' } },
+      axisLabel: { formatter: (v: any) => Number(v).toFixed(1) + '%', color: '#888' }
+    },
+    series: [{
+      name: 'Cumulative Return',
+      type: 'line',
+      data: returnsPct,
+      smooth: true,
+      itemStyle: { color: '#2080f0' },
+      areaStyle: { color: 'rgba(32, 128, 240, 0.15)' },
+      markLine
+    }]
+  }
+})
 
 // Asset composition chart
 const assetOption = computed(() => {
@@ -336,9 +512,23 @@ onMounted(() => {
     <template v-else>
       <NSpin :show="loading">
         <!-- Metrics Cards -->
-        <NGrid :cols="6" :x-gap="16" :y-gap="16" style="margin-bottom: 24px">
+        <NGrid :cols="4" :x-gap="16" :y-gap="16" style="margin-bottom: 16px">
           <NGridItem><NCard>
             <NStatistic label="Total Assets" :value="formatLargeNumber(traderData?.currentMetrics?.totalAssets)" />
+          </NCard></NGridItem>
+          <NGridItem><NCard>
+            <NStatistic label="Total PnL">
+              <span :class="(totalPerformanceSummary?.pnl || 0) > 0 ? 'positive' : (totalPerformanceSummary?.pnl || 0) < 0 ? 'negative' : ''">
+                {{ totalPerformanceSummary ? ((totalPerformanceSummary.pnl > 0 ? '+' : '') + formatLargeNumber(totalPerformanceSummary.pnl)) : '-' }}
+              </span>
+            </NStatistic>
+          </NCard></NGridItem>
+          <NGridItem><NCard>
+            <NStatistic label="Total Return">
+              <span :class="(totalPerformanceSummary?.returnPct || 0) > 0 ? 'positive' : (totalPerformanceSummary?.returnPct || 0) < 0 ? 'negative' : ''">
+                {{ totalPerformanceSummary ? ((totalPerformanceSummary.returnPct > 0 ? '+' : '') + totalPerformanceSummary.returnPct.toFixed(2) + '%') : '-' }}
+              </span>
+            </NStatistic>
           </NCard></NGridItem>
           <NGridItem><NCard>
             <NStatistic label="Daily PnL"><span :class="dailyPnlClass">{{ dailyPnlText }}</span></NStatistic>
@@ -356,6 +546,82 @@ onMounted(() => {
             <NStatistic label="Risk Tolerance" :value="traderData?.currentMetrics?.riskTolerance?.toFixed(2) || '-'" />
           </NCard></NGridItem>
         </NGrid>
+
+        <!-- Period Performance Analysis -->
+        <NCard title="Period Return & Risk Analysis" style="margin-bottom: 24px">
+          <template #header-extra>
+            <NSpace align="center" size="small">
+              <NText depth="2" style="font-size: 12px;">From Day</NText>
+              <NInputNumber
+                v-model:value="periodStartDay"
+                :min="minHistoryDay"
+                :max="periodEndDay"
+                size="small"
+                style="width: 88px;"
+              />
+              <NText depth="2" style="font-size: 12px;">To Day</NText>
+              <NInputNumber
+                v-model:value="periodEndDay"
+                :min="periodStartDay"
+                :max="maxHistoryDay"
+                size="small"
+                style="width: 88px;"
+              />
+              <NTag v-if="periodPerformanceStats" size="small" :bordered="false">
+                {{ periodPerformanceStats.dayCount }} Days
+              </NTag>
+              <NButton size="small" secondary @click="resetTraderPeriod">
+                Full Period
+              </NButton>
+            </NSpace>
+          </template>
+          <NGrid v-if="periodPerformanceStats" :cols="4" :x-gap="16" :y-gap="16">
+            <NGridItem>
+              <NStatistic label="Period PnL">
+                <span :class="periodPerformanceStats.periodPnl > 0 ? 'positive' : periodPerformanceStats.periodPnl < 0 ? 'negative' : ''">
+                  {{ (periodPerformanceStats.periodPnl > 0 ? '+' : '') + formatLargeNumber(periodPerformanceStats.periodPnl) }}
+                </span>
+              </NStatistic>
+            </NGridItem>
+            <NGridItem>
+              <NStatistic label="Period Return">
+                <span :class="periodPerformanceStats.periodReturnPct > 0 ? 'positive' : periodPerformanceStats.periodReturnPct < 0 ? 'negative' : ''">
+                  {{ (periodPerformanceStats.periodReturnPct > 0 ? '+' : '') + periodPerformanceStats.periodReturnPct.toFixed(2) + '%' }}
+                </span>
+              </NStatistic>
+            </NGridItem>
+            <NGridItem>
+              <NStatistic label="Max Drawdown" :value="periodPerformanceStats.maxDrawdownPct.toFixed(2) + '%'" />
+            </NGridItem>
+            <NGridItem>
+              <NStatistic label="Annualized Sharpe" :value="periodPerformanceStats.dailySharpe.toFixed(2)" />
+            </NGridItem>
+            <NGridItem>
+              <NStatistic label="Peak Assets" :value="formatLargeNumber(periodPerformanceStats.highAssets)">
+                <template #suffix>
+                  <NText depth="3" style="font-size: 12px; margin-left: 4px;">D{{ periodPerformanceStats.highDay }}</NText>
+                </template>
+              </NStatistic>
+            </NGridItem>
+            <NGridItem>
+              <NStatistic label="Win Days Rate" :value="`${periodPerformanceStats.winRatePct.toFixed(1)}%`">
+                <template #suffix>
+                  <NText depth="3" style="font-size: 12px; margin-left: 4px;">{{ periodPerformanceStats.winDays }}/{{ periodPerformanceStats.evalDays }}</NText>
+                </template>
+              </NStatistic>
+            </NGridItem>
+            <NGridItem>
+              <NStatistic label="Period Trades" :value="periodPerformanceStats.totalTrades">
+                <template #suffix>
+                  <NText depth="3" style="font-size: 12px; margin-left: 4px;">B{{ periodPerformanceStats.buyCount }} · S{{ periodPerformanceStats.sellCount }}</NText>
+                </template>
+              </NStatistic>
+            </NGridItem>
+            <NGridItem>
+              <NStatistic label="Traded Turnover" :value="formatLargeNumber(periodPerformanceStats.turnover)" />
+            </NGridItem>
+          </NGrid>
+        </NCard>
         
         <NTabs type="card">
           <!-- Portfolio Tab -->
@@ -370,6 +636,9 @@ onMounted(() => {
                     </NSpace>
                   </template>
                   <VChart :option="assetOption" style="height: 300px" autoresize />
+                </NCard>
+                <NCard title="Cumulative Return" style="margin-bottom: 16px">
+                  <VChart :option="cumulativeReturnOption" style="height: 220px" autoresize />
                 </NCard>
                 <NCard title="Risk Tolerance">
                   <VChart :option="riskOption" style="height: 200px" autoresize />

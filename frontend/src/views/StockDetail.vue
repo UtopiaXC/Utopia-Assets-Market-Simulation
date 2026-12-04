@@ -56,6 +56,17 @@ const stockId = computed(() => route.params.stockId as string)
 const { loading, data: stockData, fetch: fetchStock } = useCancellableFetch<any>()
 const showEvents = ref(true)
 
+const stockCurrentChange = computed(() => {
+  const hist = stockData.value?.history || []
+  const idx = hist.findIndex((d: any) => Number(d.day) === Number(store.currentDay))
+  if (idx < 0) return null
+  const row = hist[idx]
+  const prevClose = idx > 0 ? Number(hist[idx - 1].close) : Number(row.open)
+  const change = Number(row.close) - prevClose
+  const pct = prevClose > 0 ? (change / prevClose) * 100 : 0
+  return { change, pct }
+})
+
 // K-line chart option
 const klineOption = computed(() => {
   if (!stockData.value?.history) return {}
@@ -67,7 +78,32 @@ const klineOption = computed(() => {
   
   return {
     backgroundColor: 'transparent',
-    tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'cross' },
+      formatter: (params: any) => {
+        if (!Array.isArray(params) || params.length === 0) return ''
+        const idx = params[0].dataIndex
+        const row = data[idx]
+        if (!row) return ''
+        const prevClose = idx > 0 ? Number(data[idx - 1].close) : Number(row.open)
+        const change = Number(row.close) - prevClose
+        const changePct = prevClose > 0 ? (change / prevClose) * 100 : 0
+        const sign = change > 0 ? '+' : ''
+        const color = change > 0 ? '#26a69a' : (change < 0 ? '#ef5350' : '#ccc')
+        return [
+          `<strong>Day ${row.day}</strong>`,
+          `Open: ${Number(row.open).toFixed(2)}`,
+          `Close: ${Number(row.close).toFixed(2)}`,
+          `High: ${Number(row.high).toFixed(2)}`,
+          `Low: ${Number(row.low).toFixed(2)}`,
+          `Change: <span style="color:${color};font-weight:600">${sign}${change.toFixed(2)}</span>`,
+          `Change %: <span style="color:${color};font-weight:600">${sign}${changePct.toFixed(2)}%</span>`,
+          `Volume: ${formatLargeNumber(Number(row.volume || 0))}`,
+          `Turnover Rate: ${(Number(row.turnoverRate || 0) * 100).toFixed(2)}%`
+        ].join('<br/>')
+      }
+    },
     grid: { left: '12px', right: '16px', top: '12%', bottom: '15%', containLabel: true },
     xAxis: { type: 'category', data: days },
     yAxis: { 
@@ -300,7 +336,19 @@ onMounted(() => {
               <NStatistic 
                 label="Price" 
                 :value="stockData?.currentMetrics?.close?.toFixed(2) || '-'"
-              />
+              >
+                <template #suffix v-if="stockCurrentChange">
+                  <span
+                    :style="{
+                      fontSize: '13px',
+                      marginLeft: '6px',
+                      color: stockCurrentChange.change >= 0 ? '#26a69a' : '#ef5350'
+                    }"
+                  >
+                    {{ stockCurrentChange.change > 0 ? '+' : '' }}{{ stockCurrentChange.pct.toFixed(2) }}%
+                  </span>
+                </template>
+              </NStatistic>
             </NCard>
           </NGridItem>
           <NGridItem>

@@ -12,6 +12,7 @@ import {
   NButton,
   NBadge,
   NSlider,
+  NInputNumber,
   NText,
   NIcon,
   NConfigProvider,
@@ -38,7 +39,9 @@ import {
   MoonOutline,
   DesktopOutline,
   DocumentTextOutline,
-  ShieldCheckmarkOutline
+  ShieldCheckmarkOutline,
+  ChevronBackOutline,
+  ChevronForwardOutline
 } from '@vicons/ionicons5'
 import { useSimulationStore } from '@/stores/simulation'
 
@@ -208,6 +211,18 @@ async function refreshSimulations() {
   await store.fetchSimulations()
 }
 
+function stepDay(delta: number) {
+  const maxDay = Math.max(1, store.totalDays || 1)
+  const next = Math.min(maxDay, Math.max(1, (store.currentDay || 1) + delta))
+  store.currentDay = next
+}
+
+function handleDayInputChange(val: number | null) {
+  if (val === null || Number.isNaN(val)) return
+  const maxDay = Math.max(1, store.totalDays || 1)
+  store.currentDay = Math.min(maxDay, Math.max(1, Math.round(val)))
+}
+
 onMounted(async () => {
   // Load saved theme preference
   const savedTheme = localStorage.getItem('theme-mode') as ThemeMode | null
@@ -300,16 +315,50 @@ onMounted(async () => {
                 />
               </NSpace>
               
-              <!-- Day Slider -->
-              <NSpace v-if="store.isConnected" align="center" :wrap="false" style="width: 400px">
-                <NText>Day {{ store.currentDay }}:</NText>
+              <!-- Day Slider & Precision Controls -->
+              <NSpace v-if="store.isConnected" align="center" :wrap="false" style="gap: 8px;">
+                <NText>Day {{ store.currentDay }}</NText>
                 <NSlider
                   v-model:value="store.currentDay"
                   :min="1"
                   :max="store.totalDays"
                   :step="1"
-                  style="width: 200px"
+                  style="width: 170px"
                 />
+                <NButton
+                  quaternary
+                  circle
+                  size="small"
+                  :disabled="store.currentDay <= 1"
+                  title="Previous Day"
+                  @click="stepDay(-1)"
+                >
+                  <template #icon>
+                    <NIcon><ChevronBackOutline /></NIcon>
+                  </template>
+                </NButton>
+                <NInputNumber
+                  :value="store.currentDay"
+                  @update:value="handleDayInputChange"
+                  :min="1"
+                  :max="store.totalDays"
+                  :step="1"
+                  :show-button="false"
+                  size="small"
+                  style="width: 70px"
+                />
+                <NButton
+                  quaternary
+                  circle
+                  size="small"
+                  :disabled="store.currentDay >= store.totalDays"
+                  title="Next Day"
+                  @click="stepDay(1)"
+                >
+                  <template #icon>
+                    <NIcon><ChevronForwardOutline /></NIcon>
+                  </template>
+                </NButton>
                 <NText style="opacity: 0.6">/ {{ store.totalDays }}</NText>
               </NSpace>
             </NLayoutHeader>

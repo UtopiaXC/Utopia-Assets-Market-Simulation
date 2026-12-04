@@ -163,8 +163,14 @@ export const controlApi = {
 
 // Validation API
 export const validationApi = {
-    getStylizedFacts: (dbFile: string, stockId?: number, warmupDays: number = 0, signal?: AbortSignal) =>
-        api.get(`/simulations/${dbFile}/validation`, { params: { stockId, warmupDays }, signal })
+    getStylizedFacts: (
+        dbFile: string,
+        stockId?: number,
+        warmupDays: number = 0,
+        signal?: AbortSignal,
+        startDay?: number,
+        endDay?: number
+    ) => api.get(`/simulations/${dbFile}/validation`, { params: { stockId, warmupDays, startDay, endDay }, signal })
 }
 
 export default api

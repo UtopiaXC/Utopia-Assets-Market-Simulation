@@ -22,9 +22,11 @@ public class ValidationController {
     public ResponseEntity<?> getStylizedFacts(
             @PathVariable String dbFile,
             @RequestParam(required = false) Integer stockId,
-            @RequestParam(required = false, defaultValue = "0") int warmupDays) {
+            @RequestParam(required = false, defaultValue = "0") int warmupDays,
+            @RequestParam(required = false) Integer startDay,
+            @RequestParam(required = false) Integer endDay) {
         try {
-            StylizedFactsDTO data = stylizedFactsService.getStylizedFacts(dbFile, stockId, warmupDays);
+            StylizedFactsDTO data = stylizedFactsService.getStylizedFacts(dbFile, stockId, warmupDays, startDay, endDay);
             return ResponseEntity.ok(data);
         } catch (Exception e) {
             return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));

@@ -21,10 +21,14 @@ public class StylizedFactsService {
     private DatabaseService databaseService;
 
     public StylizedFactsDTO getStylizedFacts(String dbFile, Integer stockId) {
-        return getStylizedFacts(dbFile, stockId, 0);
+        return getStylizedFacts(dbFile, stockId, 0, null, null);
     }
 
     public StylizedFactsDTO getStylizedFacts(String dbFile, Integer stockId, int warmupDays) {
+        return getStylizedFacts(dbFile, stockId, warmupDays, null, null);
+    }
+
+    public StylizedFactsDTO getStylizedFacts(String dbFile, Integer stockId, int warmupDays, Integer startDay, Integer endDay) {
         try (SqlSession session = databaseService.openSession(dbFile)) {
             StockMapper stockMapper = session.getMapper(StockMapper.class);
             List<StockEntity> stocks = stockMapper.selectAll();
@@ -84,13 +88,24 @@ public class StylizedFactsService {
                 }
             }
 
-            return analyzePrices(prices, warmupDays, targetName, availableStocks, stockId);
+            return analyzePrices(prices, warmupDays, startDay, endDay, targetName, availableStocks, stockId);
         }
     }
 
     public StylizedFactsDTO analyzePrices(
             List<Double> rawPrices,
             int warmupDays,
+            String targetName,
+            List<StockOption> availableStocks,
+            Integer stockId) {
+        return analyzePrices(rawPrices, warmupDays, null, null, targetName, availableStocks, stockId);
+    }
+
+    public StylizedFactsDTO analyzePrices(
+            List<Double> rawPrices,
+            int warmupDays,
+            Integer startDay,
+            Integer endDay,
             String targetName,
             List<StockOption> availableStocks,
             Integer stockId) {
@@ -105,7 +120,12 @@ public class StylizedFactsService {
 
         List<Double> prices = (rawPrices != null) ? rawPrices : Collections.emptyList();
         int effectiveWarmup = 0;
-        if (warmupDays > 0 && prices.size() > warmupDays + 5) {
+        if (startDay != null || endDay != null) {
+            int fromIdx = (startDay != null) ? Math.max(0, Math.min(rawTotalDays, startDay - 1)) : 0;
+            int toIdx = (endDay != null) ? Math.max(fromIdx, Math.min(rawTotalDays, endDay)) : rawTotalDays;
+            effectiveWarmup = fromIdx;
+            prices = new ArrayList<>(prices.subList(fromIdx, toIdx));
+        } else if (warmupDays > 0 && prices.size() > warmupDays + 5) {
             effectiveWarmup = warmupDays;
             prices = new ArrayList<>(prices.subList(warmupDays, prices.size()));
         }

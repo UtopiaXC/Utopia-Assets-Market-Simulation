@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import {
   NCard,
   NGrid,
@@ -14,7 +14,7 @@ import {
   NDivider,
   NText,
   NIcon,
-  NSwitch
+  NInputNumber
 } from 'naive-ui'
 import { RefreshOutline, AnalyticsOutline } from '@vicons/ionicons5'
 import VChart from 'vue-echarts'
@@ -50,9 +50,16 @@ const store = useSimulationStore()
 const activeModule = ref<'fat_tails' | 'volatility_clustering' | 'leverage_effect'>('fat_tails')
 const selectedStockId = ref<number | null>(-1)
 const logScaleDensity = ref(true)
-const excludeWarmup = ref(false)
+const startDay = ref<number>(1)
+const endDay = ref<number | null>(null)
+let rangeDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let suppressRangeWatch = false
 
 const { loading, data: validationData, fetch: fetchValidation } = useCancellableFetch<any>()
+
+const maxValidationDays = computed(() => {
+  return Math.max(1, Number(validationData.value?.totalDays || store.totalDays || 1))
+})
 
 // Module options for top dropdown
 const moduleOptions = [
@@ -80,18 +87,41 @@ const stockSelectOptions = computed(() => {
 // Load data
 async function loadData() {
   if (!store.currentSimulation) return
-  await fetchValidation((signal) =>
+  const result = await fetchValidation((signal) =>
     validationApi.getStylizedFacts(
       store.currentSimulation!,
       selectedStockId.value !== null && selectedStockId.value >= 0 ? selectedStockId.value : undefined,
-      excludeWarmup.value ? 100 : 0,
-      signal
+      0,
+      signal,
+      startDay.value,
+      endDay.value ?? undefined
     )
   )
+  if (result && (endDay.value === null || endDay.value > Number(result.totalDays || 1))) {
+    suppressRangeWatch = true
+    endDay.value = Math.max(1, Number(result.totalDays || 1))
+    await nextTick()
+    suppressRangeWatch = false
+  }
 }
 
-watch(() => store.currentSimulation, () => {
+async function resetDayRange() {
+  if (rangeDebounceTimer) clearTimeout(rangeDebounceTimer)
+  suppressRangeWatch = true
+  startDay.value = 1
+  endDay.value = maxValidationDays.value
+  await nextTick()
+  suppressRangeWatch = false
+  loadData()
+}
+
+watch(() => store.currentSimulation, async () => {
   selectedStockId.value = -1
+  suppressRangeWatch = true
+  startDay.value = 1
+  endDay.value = null
+  await nextTick()
+  suppressRangeWatch = false
   loadData()
 })
 
@@ -99,8 +129,12 @@ watch(selectedStockId, () => {
   loadData()
 })
 
-watch(excludeWarmup, () => {
-  loadData()
+watch([startDay, endDay], () => {
+  if (suppressRangeWatch) return
+  if (rangeDebounceTimer) clearTimeout(rangeDebounceTimer)
+  rangeDebounceTimer = setTimeout(() => {
+    loadData()
+  }, 300)
 })
 
 onMounted(() => {
@@ -1105,8 +1139,26 @@ const normalizedLeverageOption = computed(() => {
               placeholder="Select Asset Series"
             />
             <NSpace align="center" size="small">
-              <NSwitch v-model:value="excludeWarmup" size="small" />
-              <NText depth="2" style="font-size: 13px;">Exclude First 100 Days</NText>
+              <NText depth="2" style="font-size: 13px;">From Day</NText>
+              <NInputNumber
+                v-model:value="startDay"
+                :min="1"
+                :max="Math.max(1, (endDay ?? maxValidationDays) - 5)"
+                size="small"
+                style="width: 88px;"
+              />
+              <NText depth="2" style="font-size: 13px;">To Day</NText>
+              <NInputNumber
+                :value="endDay ?? maxValidationDays"
+                @update:value="(v: number | null) => { if (v !== null) endDay = v }"
+                :min="Math.min(maxValidationDays, startDay + 5)"
+                :max="maxValidationDays"
+                size="small"
+                style="width: 88px;"
+              />
+              <NButton size="small" secondary @click="resetDayRange">
+                All Days
+              </NButton>
             </NSpace>
             <NButton type="primary" secondary @click="loadData">
               <template #icon>
