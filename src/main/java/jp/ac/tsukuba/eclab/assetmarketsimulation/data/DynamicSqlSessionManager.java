@@ -101,6 +101,7 @@ public class DynamicSqlSessionManager {
         configuration.addMapper(HoldingsMapper.class);
         configuration.addMapper(TradeRecordMapper.class);
         configuration.addMapper(EventLogMapper.class);
+        configuration.addMapper(AgentEventMapper.class);
 
         return new SqlSessionFactoryBuilder().build(configuration);
     }
@@ -142,6 +143,7 @@ public class DynamicSqlSessionManager {
                 schema.createTradeRecordTable();
                 schema.createEventLogTable();
                 schema.createLeverageRecordTable();
+                schema.createAgentEventTable();
 
                 schema.createIndexStockDailyDay();
                 schema.createIndexStockDailyStock();
@@ -162,6 +164,8 @@ public class DynamicSqlSessionManager {
                 schema.createIndexStockSectorId();
                 schema.createIndexAgentAgentType();
                 schema.createIndexEventLogDay();
+                schema.createIndexAgentEventAgentDay();
+                schema.createIndexAgentEventDay();
 
                 session.commit();
             }

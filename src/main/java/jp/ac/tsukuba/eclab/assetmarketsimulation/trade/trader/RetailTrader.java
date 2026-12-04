@@ -21,6 +21,7 @@ public class RetailTrader extends BaseTrader {
     private final double wTrendBase;
     private final double noiseStdDev;
     private final int lookbackDays;
+    private final double leverageRequestProb;
 
     // 是否已经完成保本操作
     private boolean hasSecuredPrincipal = false;
@@ -43,8 +44,13 @@ public class RetailTrader extends BaseTrader {
         this.wTrendBase = (cfg != null) ? cfg.getValTrendWeightRetail() : Config.VALUATION_TREND_WEIGHT_RETAIL;
         this.noiseStdDev = (cfg != null) ? cfg.getValNoiseStdDevRetail() : Config.VALUATION_NOISE_STDDEV_RETAIL;
         this.lookbackDays = (cfg != null) ? cfg.getValLookbackDaysRetail() : Config.VALUATION_LOOKBACK_DAYS_RETAIL;
+        this.leverageRequestProb = (cfg != null) ? cfg.getLeverageRequestProb() : Config.LEVERAGE_REQUEST_PROB;
         this.trendExtrapolation = Config.VALUATION_TREND_EXTRAPOLATION_RETAIL;
         applySimulationConfig(cfg);
+    }
+
+    public int getBaseLookbackDays() {
+        return lookbackDays;
     }
 
     @Override
@@ -74,10 +80,13 @@ public class RetailTrader extends BaseTrader {
     public boolean isBankrupt() {
         if (!this.isActive() || initialCapitalRecorded <= 0) return false;
         double netEquity = portfolio.getNetEquity();
+        double totalWealth = netEquity + privateSavings;
         if (!hasSecuredPrincipal) {
-            return netEquity < initialCapitalRecorded * Config.AGENT_RETAIL_DESPAIR_THRESHOLD;
+            return (portfolio.borrowedCash > 0 && netEquity < 0.0)
+                    || totalWealth < initialCapitalRecorded * Config.AGENT_RETAIL_DESPAIR_THRESHOLD;
         }
-        return netEquity <= 1000.0;
+        // 已将本金撤出至私密储蓄后，仅当杠杆穿仓或含储蓄总净值彻底耗尽才算破产，避免因账户留存零钱少而误判破产
+        return (portfolio.borrowedCash > 0 && netEquity < 0.0) || totalWealth <= 1000.0;
     }
 
     @Override
@@ -85,8 +94,8 @@ public class RetailTrader extends BaseTrader {
         StockMarketSim model = (StockMarketSim) state;
         if (!shouldRunDailyEvaluation(model)) return;
 
-        // 有概率请求配资
-        if (model.random.nextDouble() < Config.LEVERAGE_REQUEST_PROB && portfolio.borrowedCash <= 0) {
+        // 在保证金安全余量充足时请求或追加配资
+        if (model.random.nextDouble() < leverageRequestProb) {
             double maxLev = model.market.policySlot.getMaxLeverageRatio();
             if (maxLev > 1.0 && model.leverageService != null) {
                 model.leverageService.requestLeverage(this, maxLev, model.market);
@@ -96,7 +105,7 @@ public class RetailTrader extends BaseTrader {
         executeBeliefRebalance(
                 model,
                 wFundBase, wSocialBase, wTrendBase,
-                noiseStdDev, lookbackDays,
+                noiseStdDev, resolveLookbackDays(lookbackDays),
                 0.95, 1.05, 0.20, 0.75, 2, ORDER_PRICE_BUFFER);
     }
 

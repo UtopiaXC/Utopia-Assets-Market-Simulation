@@ -10,7 +10,10 @@ import jp.ac.tsukuba.eclab.assetmarketsimulation.trade.trader.BaseTrader;
 import sim.util.Bag;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -76,22 +79,28 @@ public class LeverageService {
             if (rrr >= 0.95) return 0;
         }
 
-        // 当前已借额度
+        // 当前已借额度与保证金健康度检查（允许保证金充足账户按政策上限追加融资）
         double currentBorrowed = borrower.portfolio.borrowedCash;
-        double totalAssets = borrower.portfolio.getTotalAssets();
+        if (currentBorrowed > 0 && borrower.portfolio.getMarginRatio() < this.marginCallRatio + 0.35) {
+            return 0;
+        }
 
         // 最大可借 = netEquity × (maxLeverageRatio - 1) - 已借
         double maxBorrowable = netEquity * (maxLeverageRatio - 1.0) - currentBorrowed;
         if (maxBorrowable <= 0) return 0;
 
-        // 实际借入: 申请净权益的 50% 杠杆
-        double requestAmount = netEquity * 0.5;
+        // 实际借入: 根据当前政策目标杠杆上限动态申请配资
+        double requestAmount = netEquity * Math.max(0.5, (maxLeverageRatio - 1.0) * 0.75);
         double actualBorrow = Math.min(requestAmount, maxBorrowable);
 
         if (actualBorrow < 1000) return 0; // 太少不借
 
         borrower.portfolio.cash += actualBorrow;
         borrower.portfolio.borrowedCash += actualBorrow;
+
+        logAgentLeverageEvent(market, borrower, "BORROW", actualBorrow,
+                String.format(Locale.US, "Borrowed %.2f margin cash (Max %.2fx, Total debt %.2f)",
+                        actualBorrow, maxLeverageRatio, borrower.portfolio.borrowedCash));
 
         return actualBorrow;
     }
@@ -120,6 +129,9 @@ public class LeverageService {
             if (marginRatio < effectiveMarginCallRatio) {
                 toForceLiquidate.add(t);
                 totalMarginCalls++;
+                logAgentLeverageEvent(market, t, "MARGIN_CALL", t.portfolio.borrowedCash,
+                        String.format(Locale.US, "Margin ratio %.1f%% fell below %.1f%% maintenance requirement",
+                                marginRatio * 100.0, effectiveMarginCallRatio * 100.0));
             }
         }
 
@@ -130,35 +142,71 @@ public class LeverageService {
     }
 
     /**
-     * 强制平仓: 以市价卖出所有持仓偿还债务
-     * 大量强制平仓同时发生 → 砸盘 → 其他杠杆交易者也被平仓 → 轧空循环 (Short Squeeze)
+     * 强制平仓: 先用可用现金减债，若仍不足则按目标安全缓冲线计算需卖出缺口，
+     * 逐级部分平仓并以跌停价提交击穿盘口的冲击卖单（实际成交款将在撮合时自动还款）。
      */
     private void forcedLiquidation(BaseTrader borrower, Market market) {
         totalForcedLiquidations++;
 
-//        System.out.println(">>> [MARGIN CALL] Agent " + borrower.traderId +
-//                " forced liquidation! Margin: " +
-//                String.format("%.2f%%", borrower.portfolio.getMarginRatio() * 100) +
-//                " Borrowed: " + String.format("%.0f", borrower.portfolio.borrowedCash));
-
-        // 以当前价格 -2% 紧急卖出所有可用持仓
-        Map<Stock, Position> positions = borrower.portfolio.getPositions();
-        for (Map.Entry<Stock, Position> entry : new ArrayList<>(positions.entrySet())) {
-            Stock stock = entry.getKey();
-            double availableQty = entry.getValue().availableQuantity;
-            if (availableQty > 0) {
-                double panicPrice = stock.currentPrice * 0.98; // 恐慌抛售价
-                if (panicPrice < stock.limitDown) panicPrice = stock.limitDown;
-                market.submitSellOrder(borrower, stock, availableQty, panicPrice);
+        // 1. 若账户持有可用现金，优先直接偿还部分融资债务
+        double directRepay = 0.0;
+        if (borrower.portfolio.cash > 0 && borrower.portfolio.borrowedCash > 0) {
+            directRepay = Math.min(borrower.portfolio.cash, borrower.portfolio.borrowedCash);
+            borrower.portfolio.cash -= directRepay;
+            borrower.portfolio.borrowedCash -= directRepay;
+            if (directRepay >= 0.01) {
+                logAgentLeverageEvent(market, borrower, "REPAY", directRepay,
+                        String.format(Locale.US, "Direct cash debt repayment %.2f during margin call (Debt left %.2f)",
+                                directRepay, borrower.portfolio.borrowedCash));
             }
         }
 
-        // 用现金偿还部分债务
-        double repayment = Math.min(borrower.portfolio.cash, borrower.portfolio.borrowedCash);
-        if (repayment > 0) {
-            borrower.portfolio.cash -= repayment;
-            borrower.portfolio.borrowedCash -= repayment;
+        if (borrower.portfolio.borrowedCash <= 0 || borrower.portfolio.getMarginRatio() >= this.marginCallRatio) {
+            logAgentLeverageEvent(market, borrower, "FORCED_LIQUIDATION", directRepay,
+                    String.format(Locale.US, "Forced liquidation resolved via cash repayment %.2f", directRepay));
+            return;
         }
+
+        // 2. 计算恢复至安全缓冲线 (marginCallRatio + 0.15) 所需的平仓回款目标
+        double safeRatio = this.marginCallRatio + 0.15;
+        double totalAssets = borrower.portfolio.getTotalAssets();
+        double borrowed = borrower.portfolio.borrowedCash;
+        double denom = Math.max(0.05, safeRatio - 1.0);
+        double targetProceeds = Math.max(1000.0, (safeRatio * borrowed - totalAssets) / denom);
+
+        // 3. 按持仓市值从大到小逐级卖出可用持仓，直到满足缺口
+        Map<Stock, Position> positions = borrower.portfolio.getPositions();
+        List<Map.Entry<Stock, Position>> sortedEntries = new ArrayList<>(positions.entrySet());
+        sortedEntries.sort(Comparator.comparingDouble(
+                (Map.Entry<Stock, Position> e) -> e.getValue().availableQuantity * e.getKey().currentPrice
+        ).reversed().thenComparing(e -> e.getKey().stockId != null ? e.getKey().stockId : ""));
+
+        double remainingProceeds = targetProceeds;
+        double submittedSellValue = 0.0;
+        int submittedOrders = 0;
+        for (Map.Entry<Stock, Position> entry : sortedEntries) {
+            if (remainingProceeds <= 0) break;
+
+            Stock stock = entry.getKey();
+            double availableQty = Math.floor(entry.getValue().availableQuantity / 100.0) * 100.0;
+            if (availableQty < 100.0) continue;
+
+            double impactPrice = Math.max(0.01, stock.limitDown);
+            double desiredQty = Math.ceil(remainingProceeds / impactPrice / 100.0) * 100.0;
+            double sellQty = Math.min(availableQty, Math.max(100.0, desiredQty));
+
+            if (market.submitSellOrder(borrower, stock, sellQty, impactPrice)) {
+                double orderVal = sellQty * impactPrice;
+                remainingProceeds -= orderVal;
+                submittedSellValue += orderVal;
+                submittedOrders++;
+            }
+        }
+
+        logAgentLeverageEvent(market, borrower, "FORCED_LIQUIDATION",
+                submittedSellValue > 0 ? submittedSellValue : directRepay,
+                String.format(Locale.US, "Forced liquidation: %d limit-down sell order(s) (est. %.2f), cash repaid %.2f",
+                        submittedOrders, submittedSellValue, directRepay));
     }
 
     /**
@@ -193,5 +241,11 @@ public class LeverageService {
 
     public int getTotalForcedLiquidations() {
         return totalForcedLiquidations;
+    }
+
+    private void logAgentLeverageEvent(Market market, BaseTrader trader, String eventType,
+                                       double amount, String description) {
+        if (market == null) return;
+        market.logAgentEvent(trader, eventType, amount, description);
     }
 }

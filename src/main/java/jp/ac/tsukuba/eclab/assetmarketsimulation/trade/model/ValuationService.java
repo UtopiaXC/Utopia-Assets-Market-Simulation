@@ -105,17 +105,25 @@ public class ValuationService {
         // w'_fund = w_fund_base (基本面权重不变)
         double wFundPrime = wFundBase;
 
-        // w'_social = w_social_base × (1 + β × min(9, (σ / σ_ref)^2)) × (1 - censorshipDamping)
+        // 损失厌恶非对称放大: 平滑动量转负超 -1.5% 后激活，保持平静期尖峰特征并放大急跌期恐慌传染与杠杆非对称性
+        double asymmetryMultiplier = (priceReturn < -0.015)
+                ? (1.0 + Math.min(1.15, (Math.abs(priceReturn) - 0.015) / 0.025))
+                : 1.0;
+
+        // 基本面锚定型交易者（机构）抑制顺周期权重漂移，保持均值回归阻尼
+        double anchorDamping = (wFundBase >= 0.70) ? 0.35 : 1.0;
+
+        // w'_social = w_social_base × (1 + β × min(5.5, (σ / σ_ref)^2) × asym × anchorDamping) × (1 - censorshipDamping)
         double sigmaRef = Config.VALUATION_VOLATILITY_REF;
         double volRatio = sigma / Math.max(1e-4, sigmaRef);
-        double socialBoost = beta * Math.min(9.0, volRatio * volRatio);
+        double socialBoost = beta * Math.min(5.5, volRatio * volRatio) * asymmetryMultiplier * anchorDamping;
         double censorshipDamping = 1.0 - Math.min(1.0, Math.max(0.0, policy.getOpinionCensorshipDamping()));
         double wSocialPrime = wSocialBase * (1.0 + socialBoost) * censorshipDamping;
 
-        // w'_trend = w_trend_base × (1 + β × min(6, (|R_t^τ| / R_ref)^2))
+        // w'_trend = w_trend_base × (1 + β × min(3.5, (|R_t^τ| / R_ref)^2) × asym × anchorDamping)
         double refReturn = Math.max(0.01, Math.min(priceLimitRatio, 0.03));
         double trendRatio = Math.abs(priceReturn) / refReturn;
-        double trendBoost = beta * Math.min(6.0, trendRatio * trendRatio);
+        double trendBoost = beta * Math.min(3.5, trendRatio * trendRatio) * asymmetryMultiplier * anchorDamping;
         double wTrendPrime = wTrendBase * (1.0 + trendBoost);
 
         // 归一化

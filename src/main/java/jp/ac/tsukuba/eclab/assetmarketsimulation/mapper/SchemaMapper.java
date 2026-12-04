@@ -161,6 +161,25 @@ public interface SchemaMapper {
             "PRIMARY KEY (day, agent_id))")
     void createLeverageRecordTable();
 
+    @Update("CREATE TABLE IF NOT EXISTS agent_event (" +
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+            "day INTEGER NOT NULL, " +
+            "agent_id INTEGER NOT NULL, " +
+            "event_type TEXT NOT NULL, " +
+            "amount REAL DEFAULT 0, " +
+            "borrowed_after REAL DEFAULT 0, " +
+            "total_assets REAL DEFAULT 0, " +
+            "net_equity REAL DEFAULT 0, " +
+            "margin_ratio REAL DEFAULT 0, " +
+            "description TEXT)")
+    void createAgentEventTable();
+
+    @Update("CREATE INDEX IF NOT EXISTS idx_agent_event_agent_day ON agent_event(agent_id, day)")
+    void createIndexAgentEventAgentDay();
+
+    @Update("CREATE INDEX IF NOT EXISTS idx_agent_event_day ON agent_event(day)")
+    void createIndexAgentEventDay();
+
     // Indexes for query performance
     @Update("CREATE INDEX IF NOT EXISTS idx_stock_daily_day ON stock_daily(day)")
     void createIndexStockDailyDay();

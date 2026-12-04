@@ -20,7 +20,7 @@ public class ChinaCircuitBreakerScenario implements MarketScenario {
                         "Enable 5% Circuit Breaker"),
                 new MarketShockEvent(210, MarketShockEvent.ShockType.SENTIMENT_CRASH, 0.25, 7, "ALL", -1,
                         "Panic sell-off triggering circuit breaker magnet effect"),
-                new PolicyEvent(220, PolicyEvent.PolicyType.CIRCUIT_BREAKER, 1.0,
+                new PolicyEvent(220, PolicyEvent.PolicyType.CIRCUIT_BREAKER, 0.0,
                         "Emergency Suspend Circuit Breaker"),
                 new MarketShockEvent(350, MarketShockEvent.ShockType.CAPITAL_INJECTION, 0.20, 1, "ALL", -1,
                         "Stabilization fund liquidity injection"),

@@ -53,13 +53,14 @@ public class Stock {
                 Config.nextLogNormal(rand, Config.STOCK_IPO_PRICE[0], Config.STOCK_IPO_PRICE[1], Config.STOCK_IPO_PRICE[2], Config.STOCK_IPO_PRICE[3]) :
                 Config.nextLogNormal(Config.STOCK_IPO_PRICE[0], Config.STOCK_IPO_PRICE[1], Config.STOCK_IPO_PRICE[2], Config.STOCK_IPO_PRICE[3]);
 
-        this.netAssetsPerShare = (rand != null) ?
-                Config.nextGaussian(rand, Config.STOCK_IPO_NET_ASSETS[0], Config.STOCK_IPO_NET_ASSETS[1], Config.STOCK_IPO_NET_ASSETS[2], Config.STOCK_IPO_NET_ASSETS[3]) :
-                Config.nextGaussian(Config.STOCK_IPO_NET_ASSETS[0], Config.STOCK_IPO_NET_ASSETS[1], Config.STOCK_IPO_NET_ASSETS[2], Config.STOCK_IPO_NET_ASSETS[3]);
-
-        this.eps = (rand != null) ?
-                Config.nextGaussian(rand, Config.STOCK_IPO_EPS[0], Config.STOCK_IPO_EPS[1], Config.STOCK_IPO_EPS[2], Config.STOCK_IPO_EPS[3]) :
-                Config.nextGaussian(Config.STOCK_IPO_EPS[0], Config.STOCK_IPO_EPS[1], Config.STOCK_IPO_EPS[2], Config.STOCK_IPO_EPS[3]);
+        // Anchor initial BPS and EPS around ipoPrice with realistic valuation dispersion
+        // so aggregate Day-1 fundamental valuation starts near the IPO index base instead of ~2x undervalued.
+        double pbTarget = Config.nextGaussian(rand, Config.VALUATION_PB_MULTIPLIER, 0.35, 0.7, 3.5);
+        double peTarget = Config.nextGaussian(rand, Config.VALUATION_PE_MULTIPLIER, 7.0, 10.0, 55.0);
+        this.netAssetsPerShare = Math.max(Config.STOCK_IPO_NET_ASSETS[2],
+                Math.min(Config.STOCK_IPO_NET_ASSETS[3], this.ipoPrice / pbTarget));
+        this.eps = Math.max(Config.STOCK_IPO_EPS[2],
+                Math.min(Config.STOCK_IPO_EPS[3], this.ipoPrice / peTarget));
 
         this.latestQuarterlyEps = this.eps / 4.0;
 
@@ -158,6 +159,20 @@ public class Stock {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Apply continuous daily geometric Brownian motion drift to fundamentals
+     * driven by a shared macro shock (weighted by beta) plus idiosyncratic noise.
+     */
+    public void applyDailyFundamentalDrift(double macroShock, double idioShock) {
+        double logChange = 0.0001 + this.beta * 0.0035 * macroShock + 0.0025 * idioShock;
+        double factor = Math.exp(logChange);
+        this.netAssetsPerShare = Math.max(0.5, this.netAssetsPerShare * factor);
+        this.eps = this.eps * factor;
+        if (this.latestQuarterlyEps > 0) {
+            this.latestQuarterlyEps = this.latestQuarterlyEps * factor;
         }
     }
 

@@ -166,6 +166,31 @@ public class Market implements Steppable {
         return dailyPublicNewsSignal;
     }
 
+    public StockMarketSim getModel() {
+        return model;
+    }
+
+    /**
+     * Convenience bridge to record per-agent leverage & lifecycle events when logger is attached.
+     */
+    public void logAgentEvent(BaseTrader trader, String eventType, double amount, String description) {
+        if (model == null || model.dbLogger == null || trader == null) return;
+        double totalAssets = trader.portfolio.getTotalAssets();
+        double netEquity = trader.portfolio.getNetEquity();
+        double mr = (trader.portfolio.borrowedCash > 0) ? trader.portfolio.getMarginRatio() : 0.0;
+        model.dbLogger.logAgentEvent(
+                getCurrentDay(),
+                trader,
+                eventType,
+                amount,
+                trader.portfolio.borrowedCash,
+                totalAssets,
+                netEquity,
+                mr,
+                description
+        );
+    }
+
     public boolean isCircuitBreakerTriggered() {
         return circuitBreakerTriggered;
     }
@@ -287,25 +312,32 @@ public class Market implements Steppable {
 
             if (model != null && model.random != null) {
                 double rawNews;
-                if (model.random.nextDouble() < 0.018) {
-                    // Rare macro headline / regime jump (8.5% - 12.5%) + multi-day turbulent aftershock regime
-                    newsVolatilityState = 5.0 + model.random.nextDouble() * 2.0;
+                if (model.random.nextDouble() < 0.007) {
+                    // Rare macro headline jump (~140d average interval); negative shocks amplify uncertainty more than positive ones
                     double sign = model.random.nextBoolean() ? 1.0 : -1.0;
-                    rawNews = sign * (0.085 + model.random.nextDouble() * 0.040);
+                    newsVolatilityState = (sign < 0.0)
+                            ? (3.8 + model.random.nextDouble() * 1.2)
+                            : (1.4 + model.random.nextDouble() * 0.5);
+                    rawNews = sign * (0.045 + model.random.nextDouble() * 0.023);
                 } else {
-                    newsVolatilityState = 1.0 + 0.84 * (newsVolatilityState - 1.0);
-                    double scale = (newsVolatilityState > 1.35) ? (0.011 * newsVolatilityState) : 0.0015;
+                    newsVolatilityState = 1.0 + 0.58 * (newsVolatilityState - 1.0);
+                    double scale = (newsVolatilityState > 1.35) ? (0.0048 * newsVolatilityState) : 0.0003;
                     rawNews = model.random.nextGaussian() * scale;
                 }
-                dailyPublicNewsSignal = Math.max(-0.13, Math.min(0.13, rawNews));
+                dailyPublicNewsSignal = Math.max(-0.10, Math.min(0.10, rawNews));
             }
         }
 
         int disclosureDays = policySlot.getEarningsDisclosurePeriodDays();
         long stepsPerPeriod = (long) Math.max(1, disclosureDays) * STEPS_PER_DAY;
-        if (currentStep > 0 && currentStep % stepsPerPeriod == 0) {
+        int stockCount = Math.max(1, stocksBag.size());
+        if (currentStep > 0) {
             for (int i = 0; i < stocksBag.size(); i++) {
-                ((Stock) stocksBag.get(i)).updateFundamentals(state, model);
+                int offsetDays = (int) (((long) i * Math.max(1, disclosureDays)) / stockCount);
+                long triggerStep = (long) offsetDays * STEPS_PER_DAY;
+                if (currentStep % stepsPerPeriod == triggerStep) {
+                    ((Stock) stocksBag.get(i)).updateFundamentals(state, model);
+                }
             }
         }
 
@@ -378,6 +410,24 @@ public class Market implements Steppable {
                                 bestSell.trader.portfolio.cash -= cgtTax;
                                 if (bestSell.trader.portfolio.cash < 0) bestSell.trader.portfolio.cash = 0;
                                 if (model != null) model.socialWealthPool += cgtTax;
+                            }
+
+                            // 3. 盘中成交自动偿还配资债务，保证保证金率实时闭环
+                            if (bestSell.trader.portfolio.borrowedCash > 0 && bestSell.trader.portfolio.cash > 0) {
+                                double autoRepay = Math.min(bestSell.trader.portfolio.cash, bestSell.trader.portfolio.borrowedCash);
+                                if (autoRepay > 0) {
+                                    bestSell.trader.portfolio.cash -= autoRepay;
+                                    bestSell.trader.portfolio.borrowedCash -= autoRepay;
+                                    if (autoRepay >= 0.01) {
+                                        logAgentEvent(
+                                                bestSell.trader,
+                                                "REPAY",
+                                                autoRepay,
+                                                String.format(java.util.Locale.US, "Repaid %.2f from stock sale (Debt left %.2f)",
+                                                        autoRepay, bestSell.trader.portfolio.borrowedCash)
+                                        );
+                                    }
+                                }
                             }
                         } else {
                             ob.sellOrders.poll();
@@ -456,10 +506,14 @@ public class Market implements Steppable {
                     ((BaseTrader) obj).mutateTraits(state);
                 }
             }
+            double macroFundamentalShock = (model != null && model.random != null) ? model.random.nextGaussian() : 0.0;
             for (int i = 0; i < stocksBag.size(); i++) {
                 Stock s = (Stock) stocksBag.get(i);
                 this.priceHistories.get(s).add(s.currentPrice);
                 s.update52WeekHistory(s.currentPrice);
+                if (model != null && model.random != null) {
+                    s.applyDailyFundamentalDrift(macroFundamentalShock, model.random.nextGaussian());
+                }
             }
 
             // 每日结算 T+N
@@ -487,21 +541,27 @@ public class Market implements Steppable {
     }
 
     /**
-     * 获取股票价格回报率 R_t^τ = (P_t - P_{t-τ}) / P_{t-τ}
-     * 用于趋势估值 V_trend
+     * 获取股票相对指数平滑均线 (EMA) 的趋势动量回报率，
+     * 避免固定滞后单点差值引起的矩形窗“回声相位锁定”震荡。
      */
     public double getPriceReturn(Stock stock, int lookbackDays) {
         ArrayList<Double> history = priceHistories.get(stock);
         if (history == null || history.size() < 2) return 0.0;
 
-        int currentIdx = history.size() - 1;
-        int pastIdx = Math.max(0, currentIdx - lookbackDays);
+        int effectiveLookback = Math.max(2, lookbackDays);
+        double alpha = 2.0 / (2.0 * effectiveLookback + 1.0);
+        int startIdx = Math.max(0, history.size() - 1 - effectiveLookback * 4);
+        double ema = history.get(startIdx);
+        for (int i = startIdx + 1; i < history.size(); i++) {
+            double p = history.get(i);
+            if (p > 0) {
+                ema = alpha * p + (1.0 - alpha) * ema;
+            }
+        }
 
-        double currentPrice = history.get(currentIdx);
-        double pastPrice = history.get(pastIdx);
-
-        if (pastPrice <= 0) return 0.0;
-        return (currentPrice - pastPrice) / pastPrice;
+        double currentPrice = history.get(history.size() - 1);
+        if (ema <= 0) return 0.0;
+        return (currentPrice - ema) / ema;
     }
 
     /**

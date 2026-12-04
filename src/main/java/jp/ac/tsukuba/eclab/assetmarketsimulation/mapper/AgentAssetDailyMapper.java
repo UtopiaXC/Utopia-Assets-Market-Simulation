@@ -10,9 +10,9 @@ import java.util.List;
 public interface AgentAssetDailyMapper {
 
     @Insert("INSERT OR REPLACE INTO agent_asset_daily (day, agent_id, cash, reserved_cash, " +
-            "private_savings, stock_value, total_assets, risk_tolerance, is_active) " +
+            "private_savings, stock_value, total_assets, risk_tolerance, borrowed_cash, net_equity, margin_ratio, is_active) " +
             "VALUES (#{day}, #{agentId}, #{cash}, #{reservedCash}, " +
-            "#{privateSavings}, #{stockValue}, #{totalAssets}, #{riskTolerance}, #{isActive})")
+            "#{privateSavings}, #{stockValue}, #{totalAssets}, #{riskTolerance}, #{borrowedCash}, #{netEquity}, #{marginRatio}, #{isActive})")
     void insert(AgentAssetDailyEntity entity);
 
     @Select("SELECT a.*, ag.agent_type FROM agent_asset_daily a " +

@@ -65,6 +65,9 @@ public class SimulationDataLogger implements Steppable {
     // Event buffer
     private final List<EventLogEntity> eventBuffer = Collections.synchronizedList(new ArrayList<>());
 
+    // Per-agent leverage & lifecycle event buffer
+    private final List<AgentEventEntity> agentEventBuffer = Collections.synchronizedList(new ArrayList<>());
+
     private String dbPath;
 
     public SimulationDataLogger(long seed) {
@@ -247,6 +250,27 @@ public class SimulationDataLogger implements Steppable {
     }
 
     /**
+     * Log a per-agent leverage or lifecycle event (BORROW, REPAY, MARGIN_CALL, FORCED_LIQUIDATION, BANKRUPTCY).
+     */
+    public void logAgentEvent(int day, BaseTrader trader, String eventType,
+                              double amount, double borrowedAfter,
+                              double totalAssets, double netEquity, double marginRatio,
+                              String description) {
+        if (trader == null || batchSession == null) return;
+        AgentEventEntity entity = new AgentEventEntity();
+        entity.setDay(day);
+        entity.setAgentId(trader.traderId);
+        entity.setEventType(eventType);
+        entity.setAmount(amount);
+        entity.setBorrowedAfter(borrowedAfter);
+        entity.setTotalAssets(totalAssets);
+        entity.setNetEquity(netEquity);
+        entity.setMarginRatio(Double.isFinite(marginRatio) ? marginRatio : 0.0);
+        entity.setDescription(description);
+        agentEventBuffer.add(entity);
+    }
+
+    /**
      * Log a structured event with deterministic ID, source, and JSON parameters.
      */
     public void logEvent(String eventId, String eventType, int day, String source,
@@ -379,8 +403,9 @@ public class SimulationDataLogger implements Steppable {
             tradeBuffer.clear();
         }
 
-        // 7. Flush event buffer
+        // 7. Flush event buffer & per-agent event buffer
         flushEventBuffer();
+        flushAgentEventBuffer();
 
         // 8. Holdings (delta + periodic snapshot)
         if (logHoldingsDelta) {
@@ -559,6 +584,10 @@ public class SimulationDataLogger implements Steppable {
             entity.setStockValue(stockValue);
             entity.setTotalAssets(t.portfolio.cash + t.portfolio.reservedCash + stockValue + t.privateSavings);
             entity.setRiskTolerance(t.riskTolerance);
+            entity.setBorrowedCash(t.portfolio.borrowedCash);
+            entity.setNetEquity(t.portfolio.getNetEquity());
+            double mr = (t.portfolio.borrowedCash > 0) ? t.portfolio.getMarginRatio() : 0.0;
+            entity.setMarginRatio(Double.isFinite(mr) ? mr : 0.0);
             entity.setIsActive(t.isActive());
             mapper.insert(entity);
         }
@@ -588,6 +617,19 @@ public class SimulationDataLogger implements Steppable {
             eventBuffer.clear();
         }
         for (EventLogEntity entity : events) {
+            mapper.insert(entity);
+        }
+    }
+
+    private void flushAgentEventBuffer() {
+        if (agentEventBuffer.isEmpty() || batchSession == null) return;
+        AgentEventMapper mapper = batchSession.getMapper(AgentEventMapper.class);
+        List<AgentEventEntity> events;
+        synchronized (agentEventBuffer) {
+            events = new ArrayList<>(agentEventBuffer);
+            agentEventBuffer.clear();
+        }
+        for (AgentEventEntity entity : events) {
             mapper.insert(entity);
         }
     }
@@ -671,6 +713,7 @@ public class SimulationDataLogger implements Steppable {
             if (batchSession != null) {
                 try {
                     flushEventBuffer();
+                    flushAgentEventBuffer();
                     syncScheduledEvents();
                 } catch (Exception ignored) {}
                 batchSession.commit();

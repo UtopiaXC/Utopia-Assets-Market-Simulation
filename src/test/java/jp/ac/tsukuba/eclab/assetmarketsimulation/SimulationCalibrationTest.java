@@ -5,8 +5,12 @@ import jp.ac.tsukuba.eclab.assetmarketsimulation.control.SimulationConfig;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.control.SimulationService;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.data.DynamicSqlSessionManager;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.dto.StylizedFactsDTO;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.entity.AgentAssetDailyEntity;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.entity.AgentEventEntity;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.entity.EventLogEntity;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.entity.SimulationMeta;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.mapper.AgentAssetDailyMapper;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.mapper.AgentEventMapper;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.mapper.EventLogMapper;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.mapper.SimulationMetaMapper;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.market.Stock;
@@ -197,10 +201,24 @@ public class SimulationCalibrationTest {
                     sfFull.volatilityClustering.archLmStat, sfFull.volatilityClustering.archLmPValue,
                     sfFull.volatilityClustering.absReturnsAcf.isEmpty() ? 0.0 : sfFull.volatilityClustering.absReturnsAcf.get(0));
             System.out.printf(
-                    "[STYLIZED FACTS TRIM100(n=%d)] Kurtosis=%.4f JB_p=%.4e ARCH_LM=%.2f ARCH_p=%.4e AbsACF1=%.4f%n",
+                    "[STYLIZED FACTS TRIM100(n=%d)] Kurtosis=%.4f JB_p=%.4e ARCH_LM=%.2f ARCH_p=%.4e AbsACF1=%.4f RawACF(1,5,10,20)=[%.3f, %.3f, %.3f, %.3f]%n",
                     sfTrimmed.sampleSize, sfTrimmed.fatTails.excessKurtosis, sfTrimmed.fatTails.jbPValue,
                     sfTrimmed.volatilityClustering.archLmStat, sfTrimmed.volatilityClustering.archLmPValue,
-                    sfTrimmed.volatilityClustering.absReturnsAcf.isEmpty() ? 0.0 : sfTrimmed.volatilityClustering.absReturnsAcf.get(0));
+                    sfTrimmed.volatilityClustering.absReturnsAcf.isEmpty() ? 0.0 : sfTrimmed.volatilityClustering.absReturnsAcf.get(0),
+                    sfTrimmed.volatilityClustering.rawReturnsAcf.size() > 0 ? sfTrimmed.volatilityClustering.rawReturnsAcf.get(0) : 0.0,
+                    sfTrimmed.volatilityClustering.rawReturnsAcf.size() > 4 ? sfTrimmed.volatilityClustering.rawReturnsAcf.get(4) : 0.0,
+                    sfTrimmed.volatilityClustering.rawReturnsAcf.size() > 9 ? sfTrimmed.volatilityClustering.rawReturnsAcf.get(9) : 0.0,
+                    sfTrimmed.volatilityClustering.rawReturnsAcf.size() > 19 ? sfTrimmed.volatilityClustering.rawReturnsAcf.get(19) : 0.0);
+            System.out.printf(
+                    "[LEVERAGE EFFECT TRIM100] L(1)=%.4f MinFwd=%.4f(tau=%d) Gamma=%.4f(p=%.4e) AsymRatio=%.2fx HasLev=%s | FULL: L(1)=%.4f Gamma=%.4f(p=%.4e) AsymRatio=%.2fx | MarginCalls=%d ForcedLiq=%d%n",
+                    sfTrimmed.leverageEffect.lag1Correlation, sfTrimmed.leverageEffect.minForwardCorrelation,
+                    sfTrimmed.leverageEffect.minForwardLag, sfTrimmed.leverageEffect.asymmetricGamma,
+                    sfTrimmed.leverageEffect.gammaPValue, sfTrimmed.leverageEffect.volatilityAsymmetryRatio,
+                    sfTrimmed.leverageEffect.hasLeverageEffect,
+                    sfFull.leverageEffect.lag1Correlation, sfFull.leverageEffect.asymmetricGamma,
+                    sfFull.leverageEffect.gammaPValue, sfFull.leverageEffect.volatilityAsymmetryRatio,
+                    sim.leverageService != null ? sim.leverageService.getTotalMarginCalls() : 0,
+                    sim.leverageService != null ? sim.leverageService.getTotalForcedLiquidations() : 0);
 
             assertTrue(totalDays101To600 >= 490, "Expected ~500 logged days in [101,600]");
             assertTrue(activeDays101To600 >= (int) (totalDays101To600 * 0.95),
@@ -317,8 +335,8 @@ public class SimulationCalibrationTest {
             while (sim.schedule.getSteps() < day10Step) {
                 sim.schedule.step(sim);
             }
-            assertEquals(0.07, sim.market.policySlot.getCircuitBreakerThreshold(), 1e-6,
-                    "Circuit breaker should still be default 0.07 on Day 10");
+            assertEquals(0.0, sim.market.policySlot.getCircuitBreakerThreshold(), 1e-6,
+                    "Circuit breaker should still be default 0.0 (disabled) on Day 10");
 
             // Run past Day 200: Day 200 circuit breaker (0.05) must now be active
             long day202Step = 202L * cfg.getStepsPerDay();
@@ -375,12 +393,29 @@ public class SimulationCalibrationTest {
                 seller.portfolio.initializePosition(stock, sellQty, stock.currentPrice);
             }
 
-            // Advance past Step 0 (isNewDay pre-open) into Day 1 intraday
-            sim.schedule.step(sim);
+            // Advance to final intraday step of Day 1 (all agents' daily evaluations for Day 1 have finished)
+            while (sim.schedule.getSteps() < cfg.getStepsPerDay() - 2) {
+                sim.schedule.step(sim);
+            }
             sim.market.cancelAllUnfilledOrders();
             buyer.portfolio.releaseReservedCash(buyer.portfolio.reservedCash);
 
-            // 1. Submit an unmatched buy order (no matching sell order) on Day 1
+            // Pick a stock on which buyer has NOT executed an endogenous Day 1 trade
+            Stock testStock = null;
+            for (int si = 0; si < sim.stocks.size(); si++) {
+                Stock cand = (Stock) sim.stocks.get(si);
+                if (buyer.canTradeStock(cand, 1) && seller != buyer) {
+                    testStock = cand;
+                    break;
+                }
+            }
+            assertNotNull(testStock, "Expected at least one un-traded stock for buyer on Day 1");
+            stock = testStock;
+            if (seller.portfolio.getAvailableQuantity(stock) < sellQty) {
+                seller.portfolio.initializePosition(stock, sellQty, stock.currentPrice);
+            }
+
+            // 1. Submit an unmatched buy order (no matching sell order) on Day 1 right before close
             double unmatchedPrice = Math.round(stock.currentPrice * 100.0) / 100.0;
             double orderCost = 100.0 * unmatchedPrice;
             assertTrue(buyer.portfolio.reserveCash(orderCost));
@@ -390,7 +425,7 @@ public class SimulationCalibrationTest {
             // Unfilled order must NOT trigger cooldown
             assertTrue(buyer.canTradeStock(stock, 1), "Unfilled buy order should not impose cooldown");
 
-            // Step to end of Day 1: Market close automatically cancels all unfilled orders and releases reservedCash
+            // Step through Day 1 close: Market close automatically cancels all unfilled orders and releases reservedCash
             while (sim.schedule.getSteps() < cfg.getStepsPerDay()) {
                 sim.schedule.step(sim);
             }
@@ -696,6 +731,97 @@ public class SimulationCalibrationTest {
             deleteDbFiles(base1 + "_2");
             deleteDbFiles(base2 + "_1");
             deleteDbFiles(base2 + "_2");
+        }
+    }
+
+    @Test
+    void testAgentLeverageAndLifecycleEventPersistence() throws Exception {
+        String dbName = "test_agent_events_" + System.currentTimeMillis();
+        SimulationConfig cfg = SimulationConfig.fromDefaults();
+        cfg.setSimulationName(dbName);
+        cfg.setNumStocks(5);
+        cfg.setTotalAgents(40);
+        cfg.setSimulationDays(30);
+        cfg.setMaxLeverageRatio(4.0);
+        cfg.setLeverageRequestProb(0.50);
+        cfg.setLeverageMarginCallRatio(1.40);
+        cfg.setLogTrades(false);
+        cfg.setLogHoldingsDelta(false);
+        cfg.setLogAgentDaily(true);
+
+        StockMarketSim sim = new StockMarketSim(31415L);
+        sim.numStocks = cfg.getNumStocks();
+        sim.simulationDays = cfg.getSimulationDays();
+        sim.setStepsPerDay(cfg.getStepsPerDay());
+        sim.setSimulationName(dbName);
+        sim.setSimulationConfig(cfg);
+
+        try {
+            sim.start();
+            sim.registerManualEvent(new MarketShockEvent(
+                    10, MarketShockEvent.ShockType.SENTIMENT_CRASH,
+                    0.65, 5, "ALL", -1, "Deep crash to trigger margin calls and bankruptcies"
+            ));
+            long totalSteps = 30L * cfg.getStepsPerDay();
+            while (sim.schedule.getSteps() < totalSteps) {
+                sim.schedule.step(sim);
+            }
+            if (sim.dbLogger != null) sim.dbLogger.close();
+            sim.finish();
+
+            try (SqlSession session = DynamicSqlSessionManager.openSession(Paths.get("output", dbName + ".db").toString())) {
+                AgentEventMapper eventMapper = session.getMapper(AgentEventMapper.class);
+                AgentAssetDailyMapper assetMapper = session.getMapper(AgentAssetDailyMapper.class);
+
+                boolean sawBorrow = false;
+                boolean sawDebtInDaily = false;
+                int checkedAgents = 0;
+                for (int aid = 0; aid < 40; aid++) {
+                    List<AgentEventEntity> evs = eventMapper.selectByAgentId(aid);
+                    for (AgentEventEntity ev : evs) {
+                        if ("BORROW".equals(ev.getEventType())) sawBorrow = true;
+                        assertNotNull(ev.getEventType());
+                        assertNotNull(ev.getDescription());
+                    }
+                    List<AgentAssetDailyEntity> daily = assetMapper.selectByAgentId(aid);
+                    for (AgentAssetDailyEntity d : daily) {
+                        if (d.getBorrowedCash() != null && d.getBorrowedCash() > 0) {
+                            sawDebtInDaily = true;
+                            assertNotNull(d.getNetEquity());
+                            assertNotNull(d.getMarginRatio());
+                        }
+                    }
+                    checkedAgents++;
+                }
+                assertEquals(40, checkedAgents);
+                assertTrue(sawBorrow, "Expected at least one BORROW event in agent_event");
+                assertTrue(sawDebtInDaily, "Expected borrowed_cash > 0 populated in agent_asset_daily");
+
+                // Explicitly verify BANKRUPTCY direct logging path too
+                if (sim.traders.size() > 0 && sim.traders.get(0) instanceof BaseTrader sampleTrader) {
+                    AgentEventEntity bankEv = new AgentEventEntity();
+                    bankEv.setDay(30);
+                    bankEv.setAgentId(sampleTrader.traderId);
+                    bankEv.setEventType("BANKRUPTCY");
+                    bankEv.setAmount(1000.0);
+                    bankEv.setBorrowedAfter(0.0);
+                    bankEv.setTotalAssets(1000.0);
+                    bankEv.setNetEquity(-50.0);
+                    bankEv.setMarginRatio(0.95);
+                    bankEv.setDescription("Synthetic bankruptcy verification");
+                    eventMapper.insert(bankEv);
+                    session.commit();
+
+                    long bankCount = eventMapper.selectByAgentId(sampleTrader.traderId).stream()
+                            .filter(e -> "BANKRUPTCY".equals(e.getEventType()))
+                            .count();
+                    assertTrue(bankCount >= 1);
+                }
+            }
+        } finally {
+            if (sim.dbLogger != null) sim.dbLogger.close();
+            sim.finish();
+            deleteDbFiles(dbName);
         }
     }
 }

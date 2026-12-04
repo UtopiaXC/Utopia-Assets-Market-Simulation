@@ -21,6 +21,7 @@ public class NoiseTrader extends BaseTrader {
     private final double wTrendBase;
     private final double noiseStdDev;
     private final int lookbackDays;
+    private final double leverageRequestProb;
 
     private boolean hasSecuredPrincipal = false;
 
@@ -42,12 +43,17 @@ public class NoiseTrader extends BaseTrader {
         this.wTrendBase = (cfg != null) ? cfg.getValTrendWeightNoise() : Config.VALUATION_TREND_WEIGHT_NOISE;
         this.noiseStdDev = (cfg != null) ? cfg.getValNoiseStdDevNoise() : Config.VALUATION_NOISE_STDDEV_NOISE;
         this.lookbackDays = (cfg != null) ? cfg.getValLookbackDaysNoise() : Config.VALUATION_LOOKBACK_DAYS_NOISE;
+        this.leverageRequestProb = (cfg != null) ? cfg.getLeverageRequestProb() : Config.LEVERAGE_REQUEST_PROB;
         this.trendExtrapolation = Config.VALUATION_TREND_EXTRAPOLATION_NOISE;
         applySimulationConfig(cfg);
 
         // 噪声交易者社交敏感度更高
         double baseBeta = (cfg != null) ? cfg.getSocialSensitivityBeta() : Config.SOCIAL_SENSITIVITY_BETA;
         this.socialSensitivity = baseBeta * 1.5;
+    }
+
+    public int getBaseLookbackDays() {
+        return lookbackDays;
     }
 
     @Override
@@ -77,10 +83,12 @@ public class NoiseTrader extends BaseTrader {
     public boolean isBankrupt() {
         if (!this.isActive() || initialCapitalRecorded <= 0) return false;
         double netEquity = portfolio.getNetEquity();
+        double totalWealth = netEquity + privateSavings;
         if (!hasSecuredPrincipal) {
-            return netEquity < initialCapitalRecorded * Config.AGENT_RETAIL_DESPAIR_THRESHOLD;
+            return (portfolio.borrowedCash > 0 && netEquity < 0.0)
+                    || totalWealth < initialCapitalRecorded * Config.AGENT_RETAIL_DESPAIR_THRESHOLD;
         }
-        return netEquity <= 1000.0;
+        return (portfolio.borrowedCash > 0 && netEquity < 0.0) || totalWealth <= 1000.0;
     }
 
     @Override
@@ -88,8 +96,8 @@ public class NoiseTrader extends BaseTrader {
         StockMarketSim model = (StockMarketSim) state;
         if (!shouldRunDailyEvaluation(model)) return;
 
-        // 噪声交易者更容易申请配资
-        if (model.random.nextDouble() < Config.LEVERAGE_REQUEST_PROB * 2 && portfolio.borrowedCash <= 0) {
+        // 噪声交易者更容易在保证金充足时申请或追加配资
+        if (model.random.nextDouble() < leverageRequestProb * 2.0) {
             double maxLev = model.market.policySlot.getMaxLeverageRatio();
             if (maxLev > 1.0 && model.leverageService != null) {
                 model.leverageService.requestLeverage(this, maxLev, model.market);
@@ -103,7 +111,7 @@ public class NoiseTrader extends BaseTrader {
             executeBeliefRebalance(
                     model,
                     wFundBase, wSocialBase, wTrendBase,
-                    noiseStdDev, lookbackDays,
+                    noiseStdDev, resolveLookbackDays(lookbackDays),
                     0.93, 1.03, 0.22, 1.00, 2, ORDER_PRICE_BUFFER);
         }
     }

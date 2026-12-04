@@ -45,10 +45,15 @@ public class InstitutionalTrader extends BaseTrader {
         applySimulationConfig(cfg);
     }
 
+    public int getBaseLookbackDays() {
+        return lookbackDays;
+    }
+
     @Override
     public boolean isBankrupt() {
         if (!this.isActive() || initialCapitalRecorded <= 0) return false;
-        return portfolio.getNetEquity() < initialCapitalRecorded * Config.AGENT_INSTITUTIONAL_BANKRUPTCY_THRESHOLD;
+        double netEquity = portfolio.getNetEquity();
+        return netEquity < 0.0 || calculateCurrentNav() < initialCapitalRecorded * Config.AGENT_INSTITUTIONAL_BANKRUPTCY_THRESHOLD;
     }
 
     @Override
@@ -58,13 +63,13 @@ public class InstitutionalTrader extends BaseTrader {
         executeBeliefRebalance(
                 model,
                 wFundBase, wSocialBase, wTrendBase,
-                noiseStdDev, lookbackDays,
-                0.95, 1.05, 0.04, 0.50, 3, ORDER_PRICE_BUFFER);
+                noiseStdDev, resolveLookbackDays(lookbackDays),
+                0.92, 1.08, 0.05, 0.25, 4, ORDER_PRICE_BUFFER);
     }
 
     @Override
     protected boolean shouldIncludeAllHeldInScan() {
-        return false;
+        return true;
     }
 
     @Override protected Stock chooseStock(StockMarketSim model) { return null; }

@@ -9,6 +9,9 @@ public class AgentAssetDailyEntity {
     private Double stockValue;
     private Double totalAssets;
     private Double riskTolerance;
+    private Double borrowedCash;
+    private Double netEquity;
+    private Double marginRatio;
     private Boolean isActive;
 
     // Join fields
@@ -33,6 +36,12 @@ public class AgentAssetDailyEntity {
     public void setTotalAssets(Double totalAssets) { this.totalAssets = totalAssets; }
     public Double getRiskTolerance() { return riskTolerance; }
     public void setRiskTolerance(Double riskTolerance) { this.riskTolerance = riskTolerance; }
+    public Double getBorrowedCash() { return borrowedCash; }
+    public void setBorrowedCash(Double borrowedCash) { this.borrowedCash = borrowedCash; }
+    public Double getNetEquity() { return netEquity; }
+    public void setNetEquity(Double netEquity) { this.netEquity = netEquity; }
+    public Double getMarginRatio() { return marginRatio; }
+    public void setMarginRatio(Double marginRatio) { this.marginRatio = marginRatio; }
     public Boolean getIsActive() { return isActive; }
     public void setIsActive(Boolean isActive) { this.isActive = isActive; }
     public String getAgentType() { return agentType; }

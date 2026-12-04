@@ -23,7 +23,15 @@ const { loading, fetch: fetchTraders } = useCancellableFetch<any[]>()
 const traders = ref<any[]>([])
 const searchQuery = ref('')
 const selectedType = ref<string | null>(null)
+const selectedStatusFilter = ref<string>('ALL')
 const filteredTraders = ref<any[]>([])
+
+const statusFilterOptions = [
+  { label: 'All Accounts', value: 'ALL' },
+  { label: 'Active Only', value: 'ACTIVE' },
+  { label: 'Bankrupt / Inactive', value: 'INACTIVE' },
+  { label: 'With Borrowed Debt', value: 'LEVERAGED' }
+]
 
 // Trader type options
 const typeOptions = computed(() => {
@@ -86,6 +94,13 @@ const columns = [
     sorter: (a: any, b: any) => (a.stockValue || 0) - (b.stockValue || 0),
     render: (row: any) => formatLargeNumber(row.stockValue)
   },
+  { 
+    title: 'Borrowed Debt', 
+    key: 'borrowedCash', 
+    width: 125,
+    sorter: (a: any, b: any) => (a.borrowedCash || 0) - (b.borrowedCash || 0),
+    render: (row: any) => formatLargeNumber(row.borrowedCash || 0)
+  },
   {
     title: 'Action',
     key: 'action',
@@ -126,6 +141,15 @@ function applyFilters() {
   if (selectedType.value) {
     result = result.filter(t => t.traderType === selectedType.value)
   }
+
+  // Status & leverage filter
+  if (selectedStatusFilter.value === 'ACTIVE') {
+    result = result.filter(t => t.isActive)
+  } else if (selectedStatusFilter.value === 'INACTIVE') {
+    result = result.filter(t => !t.isActive)
+  } else if (selectedStatusFilter.value === 'LEVERAGED') {
+    result = result.filter(t => Number(t.borrowedCash || 0) > 0)
+  }
   
   // Search filter
   if (searchQuery.value) {
@@ -140,7 +164,7 @@ function applyFilters() {
 }
 
 // Watch for filter changes
-watch([searchQuery, selectedType], () => {
+watch([searchQuery, selectedType, selectedStatusFilter], () => {
   applyFilters()
 })
 
@@ -174,6 +198,11 @@ onMounted(() => {
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <span>Trader List (Day {{ store.currentDay }})</span>
             <NSpace>
+              <NSelect
+                v-model:value="selectedStatusFilter"
+                :options="statusFilterOptions"
+                style="width: 175px"
+              />
               <NSelect
                 v-model:value="selectedType"
                 :options="typeOptions"

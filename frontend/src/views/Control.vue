@@ -334,37 +334,39 @@
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Total Simulation Days">
-                  <n-input-number v-model:value="config.simulationDays" :min="10" :max="5000" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.simulationDays" :min="1" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Minutes per Step">
-                  <n-input-number v-model:value="minutesPerStep" :min="1" :max="240" :disabled="isRunning" style="width: 100%">
+                  <n-input-number v-model:value="minutesPerStep" :min="1" :disabled="isRunning" style="width: 100%">
                     <template #suffix>mins · {{ config.stepsPerDay }} steps</template>
                   </n-input-number>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Number of Stocks">
-                  <n-input-number v-model:value="config.numStocks" :min="5" :max="200" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.numStocks" :min="1" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Initial Index Base">
-                  <n-input-number v-model:value="config.indexBase" :min="100" :max="10000" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.indexBase" :min="0.01" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Total Capital Pool">
-                  <n-input-number v-model:value="config.totalCapitalPool" :min="1e7" :max="1e12" :step="1e8" :disabled="isRunning" style="width: 100%">
+                  <n-input-number v-model:value="config.totalCapitalPool" :min="1" :step="1e6" :disabled="isRunning" style="width: 100%">
                     <template #prefix>$</template>
                   </n-input-number>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Social Wealth Pool Ratio">
-                  <n-slider v-model:value="config.socialPoolRatio" :min="0" :max="2.0" :step="0.05" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.socialPoolRatio * 100).toFixed(0) }}%</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.socialPoolRatio" :min="0" :max="2.0" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.socialPoolRatio" :min="0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                  </div>
                 </n-form-item>
               </n-grid-item>
             </n-grid>
@@ -379,59 +381,76 @@
             <n-grid :cols="2" :x-gap="32">
               <n-grid-item>
                 <n-form-item label="Total Agent Population">
-                  <n-input-number v-model:value="config.totalAgents" :min="50" :max="20000" :step="100" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.totalAgents" :min="1" :step="10" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Institutional Ratio">
-                  <n-slider v-model:value="config.institutionalRatio" :min="0.01" :max="0.40" :step="0.01" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.institutionalRatio * 100).toFixed(0) }}% · {{ Math.round(config.totalAgents * config.institutionalRatio) }} inst</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.institutionalRatio" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.institutionalRatio" :min="0" :max="1" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 72px" />
+                    <span class="slider-val-compact">{{ Math.round(config.totalAgents * config.institutionalRatio) }} inst</span>
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Institutional Capital Share">
-                  <n-slider v-model:value="config.institutionalCapitalRatio" :min="0.10" :max="0.95" :step="0.05" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.institutionalCapitalRatio * 100).toFixed(0) }}%</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.institutionalCapitalRatio" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.institutionalCapitalRatio" :min="0" :max="1" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Retail Population Share">
-                  <n-slider v-model:value="config.retailSubRatio" :min="0.10" :max="0.90" :step="0.01" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.retailSubRatio * 100).toFixed(0) }}% Retail · {{ ((1 - config.retailSubRatio) * 100).toFixed(0) }}% Noise</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.retailSubRatio" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.retailSubRatio" :min="0" :max="1" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 72px" />
+                    <span class="slider-val-compact">{{ ((1 - config.retailSubRatio) * 100).toFixed(0) }}% Noise</span>
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Retail Capital Share">
-                  <n-slider v-model:value="config.retailCapitalSubRatio" :min="0.10" :max="0.90" :step="0.05" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.retailCapitalSubRatio * 100).toFixed(0) }}% Retail · {{ ((1 - config.retailCapitalSubRatio) * 100).toFixed(0) }}% Noise</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.retailCapitalSubRatio" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.retailCapitalSubRatio" :min="0" :max="1" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 72px" />
+                    <span class="slider-val-compact">{{ ((1 - config.retailCapitalSubRatio) * 100).toFixed(0) }}% Noise</span>
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Institutional Active Capital">
-                  <n-slider v-model:value="config.instInvestRatio" :min="0.10" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.instInvestRatio * 100).toFixed(0) }}%</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.instInvestRatio" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.instInvestRatio" :min="0" :max="1" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Retail Active Capital">
-                  <n-slider v-model:value="config.retailInvestRatio" :min="0.10" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.retailInvestRatio * 100).toFixed(0) }}%</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.retailInvestRatio" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.retailInvestRatio" :min="0" :max="1" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Noise Active Capital">
-                  <n-slider v-model:value="config.noiseInvestRatio" :min="0.10" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.noiseInvestRatio * 100).toFixed(0) }}%</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.noiseInvestRatio" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.noiseInvestRatio" :min="0" :max="1" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Trait Mutation Rate">
-                  <n-input-number v-model:value="config.agentMutationRate" :min="0" :max="0.2" :step="0.005" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.agentMutationRate" :min="0" :step="0.005" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Mutation Gaussian StdDev">
-                  <n-input-number v-model:value="config.agentMutationStdDev" :min="0.01" :max="0.3" :step="0.01" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.agentMutationStdDev" :min="0" :step="0.01" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
             </n-grid>
@@ -446,22 +465,22 @@
           <n-grid :cols="4" :x-gap="16" style="margin-bottom: 20px;">
             <n-grid-item>
               <n-form-item label="PB Multiplier" label-placement="top">
-                <n-input-number v-model:value="config.pbMultiplier" :min="0.1" :max="10" :step="0.1" :disabled="isRunning" style="width: 100%" />
+                <n-input-number v-model:value="config.pbMultiplier" :min="0" :step="0.1" :disabled="isRunning" style="width: 100%" />
               </n-form-item>
             </n-grid-item>
             <n-grid-item>
               <n-form-item label="PE Multiplier" label-placement="top">
-                <n-input-number v-model:value="config.peMultiplier" :min="1" :max="100" :step="1" :disabled="isRunning" style="width: 100%" />
+                <n-input-number v-model:value="config.peMultiplier" :min="0" :step="1" :disabled="isRunning" style="width: 100%" />
               </n-form-item>
             </n-grid-item>
             <n-grid-item>
               <n-form-item label="Tech Bonus" label-placement="top">
-                <n-input-number v-model:value="config.sectorBonusTech" :min="0.5" :max="2.5" :step="0.05" :disabled="isRunning" style="width: 100%" />
+                <n-input-number v-model:value="config.sectorBonusTech" :min="0" :step="0.05" :disabled="isRunning" style="width: 100%" />
               </n-form-item>
             </n-grid-item>
             <n-grid-item>
               <n-form-item label="Healthcare Bonus" label-placement="top">
-                <n-input-number v-model:value="config.sectorBonusHealthcare" :min="0.5" :max="2.5" :step="0.05" :disabled="isRunning" style="width: 100%" />
+                <n-input-number v-model:value="config.sectorBonusHealthcare" :min="0" :step="0.05" :disabled="isRunning" style="width: 100%" />
               </n-form-item>
             </n-grid-item>
           </n-grid>
@@ -473,32 +492,44 @@
               <n-card title="Institutional Trader" size="small" class="factor-group-card">
                 <n-form label-placement="left" label-width="150px">
                   <n-form-item label="Fundamental:">
-                    <n-slider v-model:value="config.valFundWeightInst" :min="0" :max="1" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valFundWeightInst" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valFundWeightInst" :min="0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Social:">
-                    <n-slider v-model:value="config.valSocialWeightInst" :min="0" :max="1" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valSocialWeightInst" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valSocialWeightInst" :min="0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Trend:">
-                    <n-slider v-model:value="config.valTrendWeightInst" :min="0" :max="1" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valTrendWeightInst" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valTrendWeightInst" :min="0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Lookback Days:">
-                    <n-input-number v-model:value="config.valLookbackDaysInst" :min="1" :max="60" :disabled="isRunning" style="width: 100%" />
+                    <n-input-number v-model:value="config.valLookbackDaysInst" :min="1" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                   <n-form-item label="Noise StdDev:">
-                    <n-input-number v-model:value="config.valNoiseStdDevInst" :min="0" :max="0.5" :step="0.01" :disabled="isRunning" style="width: 100%" />
+                    <n-input-number v-model:value="config.valNoiseStdDevInst" :min="0" :step="0.005" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                   <n-form-item label="Stock Cooldown Days">
                     <n-input-group>
-                      <n-input-number v-model:value="config.valTradeIntervalMinInst" :min="0" :max="config.valTradeIntervalMaxInst" :disabled="isRunning" style="width: 50%" placeholder="Min" />
+                      <n-input-number v-model:value="config.valTradeIntervalMinInst" :min="0" :disabled="isRunning" style="width: 50%" placeholder="Min" />
                       <n-input-group-label>~</n-input-group-label>
-                      <n-input-number v-model:value="config.valTradeIntervalMaxInst" :min="config.valTradeIntervalMinInst" :max="30" :disabled="isRunning" style="width: 50%" placeholder="Max" />
+                      <n-input-number v-model:value="config.valTradeIntervalMaxInst" :min="0" :disabled="isRunning" style="width: 50%" placeholder="Max" />
                     </n-input-group>
                   </n-form-item>
                   <n-form-item label="Daily Scan Ratio:">
-                    <n-slider v-model:value="config.valDailyScanRatioInst" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valDailyScanRatioInst" :min="0.01" :max="1.0" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valDailyScanRatioInst" :min="0.001" :max="1.0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Max Stock Concentration:">
-                    <n-input-number v-model:value="config.valMaxConcentrationInst" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 100%" />
+                    <n-input-number v-model:value="config.valMaxConcentrationInst" :min="0.01" :max="1.0" :step="0.01" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                 </n-form>
               </n-card>
@@ -509,32 +540,44 @@
               <n-card title="Retail Trader" size="small" class="factor-group-card">
                 <n-form label-placement="left" label-width="150px">
                   <n-form-item label="Fundamental:">
-                    <n-slider v-model:value="config.valFundWeightRetail" :min="0" :max="1" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valFundWeightRetail" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valFundWeightRetail" :min="0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Social:">
-                    <n-slider v-model:value="config.valSocialWeightRetail" :min="0" :max="1" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valSocialWeightRetail" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valSocialWeightRetail" :min="0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Trend:">
-                    <n-slider v-model:value="config.valTrendWeightRetail" :min="0" :max="1" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valTrendWeightRetail" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valTrendWeightRetail" :min="0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Lookback Days:">
-                    <n-input-number v-model:value="config.valLookbackDaysRetail" :min="1" :max="60" :disabled="isRunning" style="width: 100%" />
+                    <n-input-number v-model:value="config.valLookbackDaysRetail" :min="1" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                   <n-form-item label="Noise StdDev:">
-                    <n-input-number v-model:value="config.valNoiseStdDevRetail" :min="0" :max="0.5" :step="0.01" :disabled="isRunning" style="width: 100%" />
+                    <n-input-number v-model:value="config.valNoiseStdDevRetail" :min="0" :step="0.005" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                   <n-form-item label="Stock Cooldown Days">
                     <n-input-group>
-                      <n-input-number v-model:value="config.valTradeIntervalMinRetail" :min="0" :max="config.valTradeIntervalMaxRetail" :disabled="isRunning" style="width: 50%" placeholder="Min" />
+                      <n-input-number v-model:value="config.valTradeIntervalMinRetail" :min="0" :disabled="isRunning" style="width: 50%" placeholder="Min" />
                       <n-input-group-label>~</n-input-group-label>
-                      <n-input-number v-model:value="config.valTradeIntervalMaxRetail" :min="config.valTradeIntervalMinRetail" :max="30" :disabled="isRunning" style="width: 50%" placeholder="Max" />
+                      <n-input-number v-model:value="config.valTradeIntervalMaxRetail" :min="0" :disabled="isRunning" style="width: 50%" placeholder="Max" />
                     </n-input-group>
                   </n-form-item>
                   <n-form-item label="Daily Scan Ratio:">
-                    <n-slider v-model:value="config.valDailyScanRatioRetail" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valDailyScanRatioRetail" :min="0.01" :max="1.0" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valDailyScanRatioRetail" :min="0.001" :max="1.0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Max Stock Concentration:">
-                    <n-input-number v-model:value="config.valMaxConcentrationRetail" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 100%" />
+                    <n-input-number v-model:value="config.valMaxConcentrationRetail" :min="0.01" :max="1.0" :step="0.01" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                 </n-form>
               </n-card>
@@ -545,32 +588,44 @@
               <n-card title="Noise Trader" size="small" class="factor-group-card">
                 <n-form label-placement="left" label-width="150px">
                   <n-form-item label="Fundamental:">
-                    <n-slider v-model:value="config.valFundWeightNoise" :min="0" :max="1" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valFundWeightNoise" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valFundWeightNoise" :min="0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Social:">
-                    <n-slider v-model:value="config.valSocialWeightNoise" :min="0" :max="1" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valSocialWeightNoise" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valSocialWeightNoise" :min="0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Trend:">
-                    <n-slider v-model:value="config.valTrendWeightNoise" :min="0" :max="1" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valTrendWeightNoise" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valTrendWeightNoise" :min="0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Lookback Days:">
-                    <n-input-number v-model:value="config.valLookbackDaysNoise" :min="1" :max="60" :disabled="isRunning" style="width: 100%" />
+                    <n-input-number v-model:value="config.valLookbackDaysNoise" :min="1" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                   <n-form-item label="Noise StdDev:">
-                    <n-input-number v-model:value="config.valNoiseStdDevNoise" :min="0" :max="0.5" :step="0.01" :disabled="isRunning" style="width: 100%" />
+                    <n-input-number v-model:value="config.valNoiseStdDevNoise" :min="0" :step="0.005" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                   <n-form-item label="Stock Cooldown Days">
                     <n-input-group>
-                      <n-input-number v-model:value="config.valTradeIntervalMinNoise" :min="0" :max="config.valTradeIntervalMaxNoise" :disabled="isRunning" style="width: 50%" placeholder="Min" />
+                      <n-input-number v-model:value="config.valTradeIntervalMinNoise" :min="0" :disabled="isRunning" style="width: 50%" placeholder="Min" />
                       <n-input-group-label>~</n-input-group-label>
-                      <n-input-number v-model:value="config.valTradeIntervalMaxNoise" :min="config.valTradeIntervalMinNoise" :max="30" :disabled="isRunning" style="width: 50%" placeholder="Max" />
+                      <n-input-number v-model:value="config.valTradeIntervalMaxNoise" :min="0" :disabled="isRunning" style="width: 50%" placeholder="Max" />
                     </n-input-group>
                   </n-form-item>
                   <n-form-item label="Daily Scan Ratio:">
-                    <n-slider v-model:value="config.valDailyScanRatioNoise" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" />
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="config.valDailyScanRatioNoise" :min="0.01" :max="1.0" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                      <n-input-number v-model:value="config.valDailyScanRatioNoise" :min="0.001" :max="1.0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 64px" />
+                    </div>
                   </n-form-item>
                   <n-form-item label="Max Stock Concentration:">
-                    <n-input-number v-model:value="config.valMaxConcentrationNoise" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 100%" />
+                    <n-input-number v-model:value="config.valMaxConcentrationNoise" :min="0.01" :max="1.0" :step="0.01" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                 </n-form>
               </n-card>
@@ -586,44 +641,48 @@
             <n-grid :cols="2" :x-gap="32">
               <n-grid-item>
                 <n-form-item label="Followed Institutions">
-                  <n-input-number v-model:value="config.socialInstNeighborsCount" :min="1" :max="20" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.socialInstNeighborsCount" :min="0" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Followed Peers">
-                  <n-input-number v-model:value="config.socialPeerNeighborsCount" :min="0" :max="20" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.socialPeerNeighborsCount" :min="0" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Institutional Influence">
-                  <n-slider v-model:value="config.socialInstInfluenceRatio" :min="0" :max="1" :step="0.05" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.socialInstInfluenceRatio * 100).toFixed(0) }}%</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.socialInstInfluenceRatio" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.socialInstInfluenceRatio" :min="0" :max="1" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Softmax Temperature">
-                  <n-input-number v-model:value="config.socialSoftmaxTemperature" :min="0.05" :max="5.0" :step="0.05" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.socialSoftmaxTemperature" :min="0.001" :step="0.01" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Minimum Attention Floor">
-                  <n-slider v-model:value="config.socialMinWeightFloor" :min="0.05" :max="0.50" :step="0.05" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.socialMinWeightFloor * 100).toFixed(0) }}% · {{ ((config.socialMinWeightFloor / config.socialInstNeighborsCount) * 100).toFixed(1) }}% per inst</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.socialMinWeightFloor" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.socialMinWeightFloor" :min="0" :max="1" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Alpha EMA Smoothing">
-                  <n-input-number v-model:value="config.socialAlphaEmaLambda" :min="0.5" :max="0.99" :step="0.01" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.socialAlphaEmaLambda" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Reputation Warmup Days">
-                  <n-input-number v-model:value="config.socialReputationWarmupDays" :min="1" :max="50" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.socialReputationWarmupDays" :min="1" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Social Sensitivity">
-                  <n-input-number v-model:value="config.socialSensitivityBeta" :min="0.05" :max="2.0" :step="0.05" :disabled="isRunning" style="width: 100%" />
+                  <n-input-number v-model:value="config.socialSensitivityBeta" :min="0" :step="0.05" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
             </n-grid>
@@ -638,48 +697,60 @@
             <n-grid :cols="2" :x-gap="32">
               <n-grid-item>
                 <n-form-item label="Price Limit">
-                  <n-slider v-model:value="config.priceLimitRatio" :min="0" :max="0.30" :step="0.01" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">±{{ (config.priceLimitRatio * 100).toFixed(0) }}%</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.priceLimitRatio" :min="0" :max="0.50" :step="0.005" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.priceLimitRatio" :min="0" :step="0.005" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                    <span class="slider-val-compact">±{{ (config.priceLimitRatio * 100).toFixed(1) }}%</span>
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Circuit Breaker">
-                  <n-slider v-model:value="config.circuitBreakerThreshold" :min="0.01" :max="0.20" :step="0.005" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">±{{ (config.circuitBreakerThreshold * 100).toFixed(1) }}%</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.circuitBreakerThreshold" :min="0" :max="0.30" :step="0.005" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.circuitBreakerThreshold" :min="0" :step="0.005" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                    <span class="slider-val-compact">{{ config.circuitBreakerThreshold <= 0 ? 'Disabled' : `±${(config.circuitBreakerThreshold * 100).toFixed(1)}%` }}</span>
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Max Leverage">
-                  <n-slider v-model:value="config.maxLeverageRatio" :min="1" :max="10" :step="0.5" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ config.maxLeverageRatio.toFixed(1) }}x</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.maxLeverageRatio" :min="1" :max="10" :step="0.05" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.maxLeverageRatio" :min="1" :step="0.05" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                    <span class="slider-val-compact">{{ config.maxLeverageRatio.toFixed(2) }}x</span>
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Settlement Cycle">
-                  <n-select 
-                    v-model:value="config.settlementDays" 
-                    :options="[
-                      { label: 'T+0 Instant', value: 0 },
-                      { label: 'T+1 Next Day', value: 1 },
-                      { label: 'T+2 Two Days', value: 2 },
-                      { label: 'T+3 Three Days', value: 3 }
-                    ]"
-                    :disabled="isRunning" 
-                    style="width: 100%"
-                  />
+                  <n-input-number v-model:value="config.settlementDays" :min="0" :step="1" :disabled="isRunning" style="width: 100%">
+                    <template #prefix>T+</template>
+                  </n-input-number>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Maintenance Margin Call">
-                  <n-slider v-model:value="config.leverageMarginCallRatio" :min="1.0" :max="2.0" :step="0.05" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.leverageMarginCallRatio * 100).toFixed(0) }}%</span>
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.leverageMarginCallRatio" :min="1.0" :max="3.0" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.leverageMarginCallRatio" :min="1.0" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                    <span class="slider-val-compact">{{ (config.leverageMarginCallRatio * 100).toFixed(0) }}%</span>
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Daily Financing Interest">
-                  <n-input-number v-model:value="config.leverageInterestRateDaily" :min="0.00005" :max="0.005" :step="0.0001" :disabled="isRunning" style="width: 100%">
+                  <n-input-number v-model:value="config.leverageInterestRateDaily" :min="0" :step="0.0001" :disabled="isRunning" style="width: 100%">
                     <template #suffix>{{ (config.leverageInterestRateDaily * 365 * 100).toFixed(1) }}% APR</template>
                   </n-input-number>
+                </n-form-item>
+              </n-grid-item>
+              <n-grid-item>
+                <n-form-item label="Leverage Request Prob">
+                  <div class="slider-input-row">
+                    <n-slider v-model:value="config.leverageRequestProb" :min="0" :max="1" :step="0.01" :disabled="isRunning" style="flex: 1" />
+                    <n-input-number v-model:value="config.leverageRequestProb" :min="0" :max="1" :step="0.01" :show-button="false" size="small" :disabled="isRunning" style="width: 78px" />
+                  </div>
                 </n-form-item>
               </n-grid-item>
             </n-grid>
@@ -709,7 +780,7 @@
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Holdings Full Snapshot Interval">
-                  <n-input-number v-model:value="config.holdingsSnapshotInterval" :min="1" :max="100" :disabled="isRunning" style="width: 100%">
+                  <n-input-number v-model:value="config.holdingsSnapshotInterval" :min="1" :disabled="isRunning" style="width: 100%">
                     <template #suffix>days</template>
                   </n-input-number>
                 </n-form-item>
@@ -736,7 +807,7 @@
             <n-grid :cols="3" :x-gap="16">
               <n-grid-item>
                 <n-form-item label="Trigger Day">
-                  <n-input-number v-model:value="policyForm.day" :min="1" :max="displayTotalDays" style="width: 100%" />
+                  <n-input-number v-model:value="policyForm.day" :min="1" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
@@ -746,46 +817,54 @@
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Target Value">
-                  <span v-if="policyForm.policyType === 'PRICE_LIMIT' || policyForm.policyType === 'CIRCUIT_BREAKER'">
-                    <n-slider v-model:value="policyForm.value" :min="0" :max="0.30" :step="0.005" style="width: 120px; display: inline-block; margin-right: 8px;"/>
-                    <n-tag size="small">±{{ (policyForm.value * 100).toFixed(1) }}%</n-tag>
-                  </span>
-                  <span v-else-if="policyForm.policyType === 'LEVERAGE'">
-                    <n-slider v-model:value="policyForm.value" :min="1" :max="10" :step="0.5" style="width: 120px; display: inline-block; margin-right: 8px;"/>
-                    <n-tag size="small">{{ policyForm.value.toFixed(1) }}x</n-tag>
-                  </span>
-                  <span v-else-if="policyForm.policyType === 'SETTLEMENT'">
-                    <n-input-number v-model:value="policyForm.value" :min="0" :max="5" :step="1" style="width: 120px"/>
-                    <n-tag size="small" style="margin-left: 8px">T+{{ policyForm.value }}</n-tag>
-                  </span>
-                  <span v-else-if="policyForm.policyType === 'BENCHMARK_RATE'">
-                    <n-slider v-model:value="policyForm.value" :min="0" :max="0.20" :step="0.005" style="width: 120px; display: inline-block; margin-right: 8px;"/>
+                  <div v-if="policyForm.policyType === 'PRICE_LIMIT' || policyForm.policyType === 'CIRCUIT_BREAKER'" class="slider-input-row">
+                    <n-slider v-model:value="policyForm.value" :min="0" :max="0.50" :step="0.005" style="flex: 1" />
+                    <n-input-number v-model:value="policyForm.value" :min="0" :step="0.005" :show-button="false" size="small" style="width: 72px" />
+                    <n-tag size="small">{{ (policyForm.policyType === 'CIRCUIT_BREAKER' && policyForm.value <= 0) ? 'Disabled' : `±${(policyForm.value * 100).toFixed(1)}%` }}</n-tag>
+                  </div>
+                  <div v-else-if="policyForm.policyType === 'LEVERAGE'" class="slider-input-row">
+                    <n-slider v-model:value="policyForm.value" :min="1" :max="10" :step="0.05" style="flex: 1" />
+                    <n-input-number v-model:value="policyForm.value" :min="1" :step="0.05" :show-button="false" size="small" style="width: 72px" />
+                    <n-tag size="small">{{ policyForm.value.toFixed(2) }}x</n-tag>
+                  </div>
+                  <div v-else-if="policyForm.policyType === 'SETTLEMENT'" class="slider-input-row">
+                    <n-input-number v-model:value="policyForm.value" :min="0" :step="1" style="width: 120px" />
+                    <n-tag size="small">T+{{ policyForm.value }}</n-tag>
+                  </div>
+                  <div v-else-if="policyForm.policyType === 'BENCHMARK_RATE'" class="slider-input-row">
+                    <n-slider v-model:value="policyForm.value" :min="0" :max="0.20" :step="0.005" style="flex: 1" />
+                    <n-input-number v-model:value="policyForm.value" :min="0" :step="0.005" :show-button="false" size="small" style="width: 72px" />
                     <n-tag size="small">{{ (policyForm.value * 100).toFixed(1) }}%</n-tag>
-                  </span>
-                  <span v-else-if="policyForm.policyType === 'REQUIRED_RESERVE_RATIO'">
-                    <n-slider v-model:value="policyForm.value" :min="0" :max="0.50" :step="0.01" style="width: 120px; display: inline-block; margin-right: 8px;"/>
+                  </div>
+                  <div v-else-if="policyForm.policyType === 'REQUIRED_RESERVE_RATIO'" class="slider-input-row">
+                    <n-slider v-model:value="policyForm.value" :min="0" :max="1.0" :step="0.01" style="flex: 1" />
+                    <n-input-number v-model:value="policyForm.value" :min="0" :max="1.0" :step="0.01" :show-button="false" size="small" style="width: 72px" />
                     <n-tag size="small">{{ (policyForm.value * 100).toFixed(1) }}%</n-tag>
-                  </span>
-                  <span v-else-if="policyForm.policyType === 'STAMP_DUTY'">
-                    <n-slider v-model:value="policyForm.value" :min="0" :max="0.01" :step="0.0005" style="width: 120px; display: inline-block; margin-right: 8px;"/>
+                  </div>
+                  <div v-else-if="policyForm.policyType === 'STAMP_DUTY'" class="slider-input-row">
+                    <n-slider v-model:value="policyForm.value" :min="0" :max="0.02" :step="0.0005" style="flex: 1" />
+                    <n-input-number v-model:value="policyForm.value" :min="0" :step="0.0005" :show-button="false" size="small" style="width: 76px" />
                     <n-tag size="small">{{ (policyForm.value * 1000).toFixed(1) }}‰</n-tag>
-                  </span>
-                  <span v-else-if="policyForm.policyType === 'CAPITAL_GAINS_TAX'">
-                    <n-slider v-model:value="policyForm.value" :min="0" :max="0.50" :step="0.02" style="width: 120px; display: inline-block; margin-right: 8px;"/>
+                  </div>
+                  <div v-else-if="policyForm.policyType === 'CAPITAL_GAINS_TAX'" class="slider-input-row">
+                    <n-slider v-model:value="policyForm.value" :min="0" :max="1.0" :step="0.01" style="flex: 1" />
+                    <n-input-number v-model:value="policyForm.value" :min="0" :max="1.0" :step="0.01" :show-button="false" size="small" style="width: 72px" />
                     <n-tag size="small">{{ (policyForm.value * 100).toFixed(1) }}%</n-tag>
-                  </span>
-                  <span v-else-if="policyForm.policyType === 'DIVIDEND_TAX'">
-                    <n-slider v-model:value="policyForm.value" :min="0" :max="0.50" :step="0.02" style="width: 120px; display: inline-block; margin-right: 8px;"/>
+                  </div>
+                  <div v-else-if="policyForm.policyType === 'DIVIDEND_TAX'" class="slider-input-row">
+                    <n-slider v-model:value="policyForm.value" :min="0" :max="1.0" :step="0.01" style="flex: 1" />
+                    <n-input-number v-model:value="policyForm.value" :min="0" :max="1.0" :step="0.01" :show-button="false" size="small" style="width: 72px" />
                     <n-tag size="small">{{ (policyForm.value * 100).toFixed(1) }}%</n-tag>
-                  </span>
-                  <span v-else-if="policyForm.policyType === 'DISCLOSURE_PERIOD'">
-                    <n-input-number v-model:value="policyForm.value" :min="5" :max="250" :step="5" style="width: 120px"/>
-                    <n-tag size="small" style="margin-left: 8px">{{ policyForm.value }} days</n-tag>
-                  </span>
-                  <span v-else-if="policyForm.policyType === 'OPINION_CENSORSHIP'">
-                    <n-slider v-model:value="policyForm.value" :min="0" :max="1.0" :step="0.05" style="width: 120px; display: inline-block; margin-right: 8px;"/>
+                  </div>
+                  <div v-else-if="policyForm.policyType === 'DISCLOSURE_PERIOD'" class="slider-input-row">
+                    <n-input-number v-model:value="policyForm.value" :min="1" :step="1" style="width: 120px" />
+                    <n-tag size="small">{{ policyForm.value }} days</n-tag>
+                  </div>
+                  <div v-else-if="policyForm.policyType === 'OPINION_CENSORSHIP'" class="slider-input-row">
+                    <n-slider v-model:value="policyForm.value" :min="0" :max="1.0" :step="0.01" style="flex: 1" />
+                    <n-input-number v-model:value="policyForm.value" :min="0" :max="1.0" :step="0.01" :show-button="false" size="small" style="width: 72px" />
                     <n-tag size="small">{{ policyForm.value.toFixed(2) }}</n-tag>
-                  </span>
+                  </div>
                 </n-form-item>
               </n-grid-item>
             </n-grid>
@@ -801,7 +880,7 @@
             <n-grid :cols="4" :x-gap="16">
               <n-grid-item>
                 <n-form-item label="Trigger Day">
-                  <n-input-number v-model:value="shockForm.day" :min="1" :max="displayTotalDays" style="width: 100%" />
+                  <n-input-number v-model:value="shockForm.day" :min="1" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
@@ -816,13 +895,14 @@
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Intensity & Decay">
-                  <div style="display: flex; flex-direction: column; gap: 4px; width: 100%;">
-                    <div>
-                      <n-slider v-model:value="shockForm.magnitude" :min="0.05" :max="0.80" :step="0.05" style="width: 90px; display: inline-block; margin-right: 8px;"/>
+                  <div style="display: flex; flex-direction: column; gap: 6px; width: 100%;">
+                    <div class="slider-input-row">
+                      <n-slider v-model:value="shockForm.magnitude" :min="0" :max="1.0" :step="0.01" style="flex: 1" />
+                      <n-input-number v-model:value="shockForm.magnitude" :min="0" :step="0.01" :show-button="false" size="small" style="width: 66px" />
                       <n-tag size="small">{{ (shockForm.magnitude * 100).toFixed(0) }}%</n-tag>
                     </div>
-                    <div>
-                      <n-input-number v-model:value="shockForm.halfLifeDays" :min="1" :max="50" style="width: 80px; display: inline-block; margin-right: 8px;" />
+                    <div class="slider-input-row">
+                      <n-input-number v-model:value="shockForm.halfLifeDays" :min="1" style="width: 84px" />
                       <n-tag size="small">{{ shockForm.halfLifeDays }}d half-life</n-tag>
                     </div>
                   </div>
@@ -1122,7 +1202,7 @@ const status = ref({
 
 const metrics = ref({
   circuitBreakerTriggered: false,
-  circuitBreakerThreshold: 0.07,
+  circuitBreakerThreshold: 0,
   dayReturn: 0.0,
   totalMarginCalls: 0,
   totalForcedLiquidations: 0,
@@ -1157,7 +1237,7 @@ const config = ref({
   agentMutationStdDev: 0.05,
 
   priceLimitRatio: 0.10,
-  circuitBreakerThreshold: 0.07,
+  circuitBreakerThreshold: 0,
   maxLeverageRatio: 2.0,
   settlementDays: 1,
 
@@ -1181,7 +1261,7 @@ const config = ref({
   valLookbackDaysInst: 20,
   valTradeIntervalMinInst: 5,
   valTradeIntervalMaxInst: 9,
-  valDailyScanRatioInst: 0.05,
+  valDailyScanRatioInst: 0.12,
   valMaxConcentrationInst: 0.15,
 
   valFundWeightRetail: 0.50,
@@ -1296,7 +1376,7 @@ const presets = [
       agentMutationRate: 0.01,
       agentMutationStdDev: 0.05,
       priceLimitRatio: 0.10,
-      circuitBreakerThreshold: 0.07,
+      circuitBreakerThreshold: 0,
       maxLeverageRatio: 2.0,
       settlementDays: 1,
       leverageMarginCallRatio: 1.30,
@@ -1310,7 +1390,7 @@ const presets = [
       valTrendWeightInst: 0.10,
       valTradeIntervalMinInst: 5,
       valTradeIntervalMaxInst: 9,
-      valDailyScanRatioInst: 0.05,
+      valDailyScanRatioInst: 0.12,
       valMaxConcentrationInst: 0.15,
       valFundWeightRetail: 0.50,
       valSocialWeightRetail: 0.25,
@@ -1358,7 +1438,7 @@ const presets = [
       agentMutationRate: 0.03,
       agentMutationStdDev: 0.08,
       priceLimitRatio: 0.20,
-      circuitBreakerThreshold: 0.10,
+      circuitBreakerThreshold: 0,
       maxLeverageRatio: 4.0,
       settlementDays: 0,
       leverageMarginCallRatio: 1.20,
@@ -1402,7 +1482,7 @@ const presets = [
       retailSubRatio: 0.50,
       noiseSubRatio: 0.50,
       priceLimitRatio: 0.05,
-      circuitBreakerThreshold: 0.05,
+      circuitBreakerThreshold: 0,
       maxLeverageRatio: 3.5,
       settlementDays: 1,
       leverageMarginCallRatio: 1.45,
@@ -1445,7 +1525,7 @@ const presets = [
       agentMutationRate: 0.005,
       agentMutationStdDev: 0.02,
       priceLimitRatio: 0.10,
-      circuitBreakerThreshold: 0.07,
+      circuitBreakerThreshold: 0,
       maxLeverageRatio: 1.2,
       settlementDays: 1,
       leverageMarginCallRatio: 1.50,
@@ -1481,6 +1561,7 @@ const presets = [
       totalAgents: 5000,
       totalCapitalPool: 5000000000,
       simulationDays: 600,
+      circuitBreakerThreshold: 0,
       logTrades: false,
       logAgentDaily: false,
       logHoldingsDelta: true,
@@ -1698,7 +1779,8 @@ const effectiveCbLimitLabel = computed(() => {
   const th = hasSession.value && metrics.value.circuitBreakerThreshold !== undefined
     ? Number(metrics.value.circuitBreakerThreshold)
     : Number(config.value.circuitBreakerThreshold)
-  if (!isFinite(th) || th <= 0 || th >= 1.0) return 'Suspended'
+  if (!isFinite(th) || th <= 0) return 'Disabled'
+  if (th >= 1.0) return 'Suspended'
   return `±${(th * 100).toFixed(1)}%`
 })
 
@@ -2208,7 +2290,10 @@ const eventColumns = [
       }
       const type = r.policyType || r.subtype
       const v = r.value !== undefined ? r.value : r.magnitude
-      if (type === 'PRICE_LIMIT' || type === 'CIRCUIT_BREAKER') return `±${(v * 100).toFixed(1)}%`
+      if (type === 'PRICE_LIMIT' || type === 'CIRCUIT_BREAKER') {
+        if (type === 'CIRCUIT_BREAKER' && Number(v) <= 0) return 'Disabled'
+        return `±${(v * 100).toFixed(1)}%`
+      }
       if (type === 'LEVERAGE') return `${v.toFixed(1)}x`
       if (type === 'SETTLEMENT') return `T+${v}`
       if (type === 'BENCHMARK_RATE' || type === 'REQUIRED_RESERVE_RATIO' || type === 'CAPITAL_GAINS_TAX' || type === 'DIVIDEND_TAX') return `${(v * 100).toFixed(1)}%`
@@ -2577,6 +2662,20 @@ onUnmounted(() => {
   font-size: 12px;
   opacity: 0.8;
   font-family: monospace;
+}
+
+.slider-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.slider-val-compact {
+  font-size: 11px;
+  opacity: 0.78;
+  font-family: monospace;
+  white-space: nowrap;
 }
 
 .factor-group-card {

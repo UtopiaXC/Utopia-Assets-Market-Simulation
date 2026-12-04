@@ -230,7 +230,8 @@ public class StockMarketSim extends SimState {
             int maxStocks = Config.AGENT_INSTITUTIONAL_MAX_STOCKS_MIN +
                     random.nextInt(Config.AGENT_INSTITUTIONAL_MAX_STOCKS_MAX - Config.AGENT_INSTITUTIONAL_MAX_STOCKS_MIN + 1);
             InstitutionalTrader t = new InstitutionalTrader(traderId++, activeCash, riskTol, maxStocks, simulationConfig);
-            t.trendExtrapolation = Config.nextGaussian(random, Config.VALUATION_TREND_EXTRAPOLATION_INST, 0.10, 0.20, 0.65);
+            t.trendExtrapolation = Config.nextGaussian(random, Config.VALUATION_TREND_EXTRAPOLATION_INST, 0.08, 0.10, 0.45);
+            t.assignPersonalLookback(t.getBaseLookbackDays(), random);
             t.privateSavings = Math.max(0.0, totalWealth - activeCash);
             traders.add(t);
         }
@@ -245,7 +246,8 @@ public class StockMarketSim extends SimState {
             int maxStocks = Config.AGENT_RETAIL_MAX_STOCKS_MIN +
                     random.nextInt(Config.AGENT_RETAIL_MAX_STOCKS_MAX - Config.AGENT_RETAIL_MAX_STOCKS_MIN + 1);
             RetailTrader t = new RetailTrader(traderId++, activeCash, riskTol, maxStocks, simulationConfig);
-            t.trendExtrapolation = Config.nextGaussian(random, Config.VALUATION_TREND_EXTRAPOLATION_RETAIL, 0.20, 0.35, 1.20);
+            t.trendExtrapolation = Config.nextGaussian(random, Config.VALUATION_TREND_EXTRAPOLATION_RETAIL, 0.15, 0.15, 0.80);
+            t.assignPersonalLookback(t.getBaseLookbackDays(), random);
             t.privateSavings = Math.max(0.0, totalWealth - activeCash);
             traders.add(t);
         }
@@ -260,24 +262,27 @@ public class StockMarketSim extends SimState {
             int maxStocks = Config.AGENT_NOISE_MAX_STOCKS_MIN +
                     random.nextInt(Config.AGENT_NOISE_MAX_STOCKS_MAX - Config.AGENT_NOISE_MAX_STOCKS_MIN + 1);
             NoiseTrader t = new NoiseTrader(traderId++, activeCash, riskTol, maxStocks, simulationConfig);
-            t.trendExtrapolation = Config.nextGaussian(random, Config.VALUATION_TREND_EXTRAPOLATION_NOISE, 0.25, 0.45, 1.45);
+            t.trendExtrapolation = Config.nextGaussian(random, Config.VALUATION_TREND_EXTRAPOLATION_NOISE, 0.20, 0.20, 1.00);
+            t.assignPersonalLookback(t.getBaseLookbackDays(), random);
             t.privateSavings = Math.max(0.0, totalWealth - activeCash);
             traders.add(t);
         }
 
-        // Initial stock allocation (均匀分配部分资金到股票)
+        // Initial stock allocation: convert ~40-55% of active cash into initial diversified holdings
+        // so Day 1 cash vs stock market value starts near equilibrium rather than extreme excess cash.
         for (int i = 0; i < traders.size(); i++) {
             if (!(traders.get(i) instanceof BaseTrader t)) continue;
             if (!t.isActive()) continue;
 
-            int numToAllocate = 1 + random.nextInt(Math.min(3, t.maxStocks));
+            int numToAllocate = Math.max(1, Math.min(stocks.size(), 2 + random.nextInt(Math.max(1, Math.min(4, t.maxStocks)))));
+            double targetEquityRatio = 0.35 + random.nextDouble() * 0.20;
+            double cashBudgetPerStock = (t.portfolio.cash * targetEquityRatio) / numToAllocate;
             for (int j = 0; j < numToAllocate; j++) {
                 int stockIndex = random.nextInt(stocks.size());
                 Stock stock = (Stock) stocks.get(stockIndex);
-                double allocFraction = random.nextDouble() * 0.1 + 0.05;
-                double allocCash = t.portfolio.cash * allocFraction;
-                double qty = Math.floor(allocCash / stock.currentPrice / 100) * 100;
-                if (qty >= 100) {
+                if (stock.currentPrice <= 0) continue;
+                double qty = Math.floor(cashBudgetPerStock / stock.currentPrice / 100.0) * 100.0;
+                if (qty >= 100.0) {
                     t.portfolio.initializePosition(stock, qty, stock.currentPrice);
                 }
             }
@@ -310,6 +315,25 @@ public class StockMarketSim extends SimState {
                     double leftoverCash = t.portfolio.cash + t.portfolio.reservedCash;
                     double leftoverStockValue = t.portfolio.getTotalStockValue();
                     double returnedTotal = leftoverCash + leftoverStockValue + t.privateSavings;
+                    double preBorrowed = t.portfolio.borrowedCash;
+                    double preAssets = t.portfolio.getTotalAssets();
+                    double preEquity = preAssets - preBorrowed;
+                    double preMr = preBorrowed > 0 ? preAssets / preBorrowed : 0.0;
+
+                    if (dbLogger != null) {
+                        dbLogger.logAgentEvent(
+                                day,
+                                t,
+                                "BANKRUPTCY",
+                                preAssets,
+                                0.0,
+                                preAssets,
+                                preEquity,
+                                preMr,
+                                String.format(java.util.Locale.US, "Bankruptcy exit (Net equity %.2f; debt cleared %.2f; savings+assets %.2f)",
+                                        preEquity, preBorrowed, returnedTotal)
+                        );
+                    }
 
                     // Return borrowed money
                     if (t.portfolio.borrowedCash > 0) {
@@ -349,19 +373,18 @@ public class StockMarketSim extends SimState {
                     double fomoBoost = recentReturn * fomoSensitivity;
                     double entryProbability = baseEntryProb * (1.0 + fomoBoost);
 
-                    int activeCount = 0;
-                    for (int i = 0; i < traders.size(); i++) {
-                        if (traders.get(i) instanceof BaseTrader bt && bt.isActive()) activeCount++;
-                    }
-
                     double retailInvestRatio = (simulationConfig != null) ? simulationConfig.getRetailInvestRatio() : Config.AGENT_RETAIL_INVEST_RATIO;
                     double noiseInvestRatio = (simulationConfig != null) ? simulationConfig.getNoiseInvestRatio() : Config.AGENT_NOISE_INVEST_RATIO;
                     int maxEntriesPerDay = Math.max(1, targetPopulation / 100);
 
-                    for (int trial = 0; trial < maxEntriesPerDay && activeCount < targetPopulation; trial++) {
+                    double totalPoolRef = (simulationConfig != null) ? simulationConfig.getTotalCapitalPool() : Config.ECONOMY_TOTAL_CAPITAL_POOL;
+                    double avgAgentWealth = totalPoolRef / Math.max(1, targetPopulation);
+
+                    // Uncapped prosperity-driven entry: spawn probabilistically whenever market is bullish and socialWealthPool has funds
+                    for (int trial = 0; trial < maxEntriesPerDay; trial++) {
                         if (random.nextDouble() >= entryProbability) continue;
 
-                        double entryCapital = Math.min(socialWealthPool * 0.002, socialWealthPool);
+                        double entryCapital = Math.min(socialWealthPool * 0.002, avgAgentWealth * (0.5 + random.nextDouble() * 1.2));
                         if (entryCapital <= 1000) break;
 
                         socialWealthPool -= entryCapital;
@@ -374,19 +397,24 @@ public class StockMarketSim extends SimState {
                             int maxStocks = Config.AGENT_RETAIL_MAX_STOCKS_MIN +
                                     random.nextInt(Config.AGENT_RETAIL_MAX_STOCKS_MAX - Config.AGENT_RETAIL_MAX_STOCKS_MIN + 1);
                             double activeCash = entryCapital * retailInvestRatio;
-                            newTrader = new RetailTrader(newId, activeCash, riskTol, maxStocks, simulationConfig);
-                            newTrader.privateSavings = Math.max(0.0, entryCapital - activeCash);
+                            RetailTrader rt = new RetailTrader(newId, activeCash, riskTol, maxStocks, simulationConfig);
+                            rt.trendExtrapolation = Config.nextGaussian(random, Config.VALUATION_TREND_EXTRAPOLATION_RETAIL, 0.15, 0.15, 0.80);
+                            rt.assignPersonalLookback(rt.getBaseLookbackDays(), random);
+                            rt.privateSavings = Math.max(0.0, entryCapital - activeCash);
+                            newTrader = rt;
                         } else {
                             int maxStocks = Config.AGENT_NOISE_MAX_STOCKS_MIN +
                                     random.nextInt(Config.AGENT_NOISE_MAX_STOCKS_MAX - Config.AGENT_NOISE_MAX_STOCKS_MIN + 1);
                             double activeCash = entryCapital * noiseInvestRatio;
-                            newTrader = new NoiseTrader(newId, activeCash, riskTol, maxStocks, simulationConfig);
-                            newTrader.privateSavings = Math.max(0.0, entryCapital - activeCash);
+                            NoiseTrader nt = new NoiseTrader(newId, activeCash, riskTol, maxStocks, simulationConfig);
+                            nt.trendExtrapolation = Config.nextGaussian(random, Config.VALUATION_TREND_EXTRAPOLATION_NOISE, 0.20, 0.20, 1.00);
+                            nt.assignPersonalLookback(nt.getBaseLookbackDays(), random);
+                            nt.privateSavings = Math.max(0.0, entryCapital - activeCash);
+                            newTrader = nt;
                         }
 
                         traders.add(newTrader);
                         schedule.scheduleRepeating(newTrader, 1, 1.0);
-                        activeCount++;
 
                         if (dbLogger != null) {
                             dbLogger.logNewAgent(newTrader);

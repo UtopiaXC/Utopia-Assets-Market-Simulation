@@ -28,6 +28,7 @@ public abstract class BaseTrader implements Steppable {
 
     public double riskTolerance;
     public int maxStocks;
+    protected int personalLookbackDays = -1;
 
     // 社交网络参数 (Slides Page 4 & 8)
     public double socialSensitivity; // β: Social Sensitivity
@@ -92,7 +93,7 @@ public abstract class BaseTrader implements Steppable {
         this.maxStocksLimit = maxStocksLimit;
         this.tradeIntervalMinDays = tradeIntervalMinDays;
         this.tradeIntervalMaxDays = tradeIntervalMaxDays;
-        this.dailyScanRatio = Math.max(0.05, Math.min(1.0, dailyScanRatio));
+        this.dailyScanRatio = Math.max(0.001, Math.min(1.0, dailyScanRatio));
         this.maxSingleStockConcentration = Math.max(0.01, Math.min(1.0, maxSingleStockConcentration));
         this.mutationRate = Config.AGENT_MUTATION_RATE;
         this.mutationStdDev = Config.AGENT_MUTATION_STDDEV;
@@ -199,6 +200,25 @@ public abstract class BaseTrader implements Steppable {
         this.varianceEmaLambda = cfg.getSocialVarianceEmaLambda();
         this.reputationWarmupDays = cfg.getSocialReputationWarmupDays();
         this.reputationScaleKappa = cfg.getSocialReputationScaleKappa();
+    }
+
+    /**
+     * Assigns a heterogeneous personal lookback window around the role baseline
+     * to prevent all agents of the same type from locking into identical lag windows.
+     */
+    public void assignPersonalLookback(int baseLookback, ec.util.MersenneTwisterFast rand) {
+        int base = Math.max(2, baseLookback);
+        if (rand == null) {
+            this.personalLookbackDays = base;
+            return;
+        }
+        int minLb = Math.max(2, (int) Math.round(base * 0.4));
+        int maxLb = Math.max(minLb + 1, (int) Math.round(base * 2.2));
+        this.personalLookbackDays = minLb + rand.nextInt(maxLb - minLb + 1);
+    }
+
+    protected int resolveLookbackDays(int defaultLookback) {
+        return (personalLookbackDays > 0) ? personalLookbackDays : defaultLookback;
     }
 
     /**
@@ -461,6 +481,33 @@ public abstract class BaseTrader implements Steppable {
 
         scoredStocks.sort(Comparator.comparingDouble((StockScoreEntry o) -> o.score).reversed());
 
+        // 下跌非对称流动性收缩与恐慌抛售响应（仅在急跌冲击后激活，避免普通回撤拉宽常态分布尾部）
+        double recentMarketReturn1d = model.market.getRecentReturn(1);
+        double recentMarketReturn2d = model.market.getRecentReturn(2);
+        boolean isMarketDownStress = (recentMarketReturn1d < -0.022) || (recentMarketReturn2d < -0.038);
+        boolean isInstitutional = (this instanceof InstitutionalTrader);
+
+        double effectiveSellThreshold = sellScoreThreshold;
+        double effectiveBuyThreshold = buyScoreThreshold;
+        double effectiveInvestFraction = investFraction;
+        double effectiveSellFraction = sellFraction;
+        double effectiveSellBufferFloor = orderPriceBuffer;
+        double buyPriceSpreadDiscount = 0.0;
+
+        if (isMarketDownStress) {
+            if (!isInstitutional) {
+                effectiveSellThreshold = Math.max(sellScoreThreshold, 0.980);
+                effectiveSellFraction = Math.min(1.0, sellFraction * 1.50);
+                effectiveBuyThreshold = buyScoreThreshold + 0.030;
+                effectiveInvestFraction = investFraction * 0.60;
+                effectiveSellBufferFloor = Math.max(orderPriceBuffer, 0.020);
+            } else {
+                effectiveBuyThreshold = buyScoreThreshold + 0.060;
+                effectiveInvestFraction = investFraction * 0.25;
+                buyPriceSpreadDiscount = 0.020;
+            }
+        }
+
         // 卖出逻辑：受单股冷却期限制，仅在提交卖单成功后重置该股冷却
         Set<Stock> heldStocks = new LinkedHashSet<>(portfolio.getPositions().keySet());
         for (Stock heldStock : heldStocks) {
@@ -472,12 +519,12 @@ public abstract class BaseTrader implements Steppable {
             Double myScore = scoreByStock.get(heldStock);
             if (myScore == null) continue;
 
-            if (myScore < sellScoreThreshold) {
-                double qtyToSell = (sellFraction >= 0.999)
+            if (myScore < effectiveSellThreshold) {
+                double qtyToSell = (effectiveSellFraction >= 0.999)
                         ? availableQty
-                        : Math.min(availableQty, Math.max(100.0, Math.floor((availableQty * sellFraction) / 100.0) * 100.0));
+                        : Math.min(availableQty, Math.max(100.0, Math.floor((availableQty * effectiveSellFraction) / 100.0) * 100.0));
                 if (qtyToSell <= 0) continue;
-                double sellBuffer = Math.min(0.08, Math.max(orderPriceBuffer, Math.abs(1.0 - myScore) * 0.5));
+                double sellBuffer = Math.min(0.08, Math.max(effectiveSellBufferFloor, Math.abs(1.0 - myScore) * 0.5));
                 double sellPrice = heldStock.currentPrice * (1.0 - sellBuffer);
                 model.market.submitSellOrder(this, heldStock, qtyToSell, sellPrice);
             }
@@ -487,7 +534,7 @@ public abstract class BaseTrader implements Steppable {
         int buyCount = 0;
         for (StockScoreEntry candidate : scoredStocks) {
             if (buyCount >= maxBuyCount) break;
-            if (candidate.score < buyScoreThreshold) break;
+            if (candidate.score < effectiveBuyThreshold) break;
 
             Stock targetStock = candidate.stock;
             if (!canTradeStock(targetStock, currentDay)) continue;
@@ -496,14 +543,14 @@ public abstract class BaseTrader implements Steppable {
             if (!alreadyHeld && !canBuyNewStock()) continue;
 
             double maxAdditional = getMaxAdditionalInvestment(targetStock);
-            double investAmount = Math.min(portfolio.cash * investFraction, maxAdditional);
+            double investAmount = Math.min(portfolio.cash * effectiveInvestFraction, maxAdditional);
             if (investAmount < targetStock.currentPrice * 100) continue;
 
             double qtyToBuy = Math.floor(investAmount / targetStock.currentPrice / 100) * 100;
             if (qtyToBuy <= 0) continue;
 
             double buyBuffer = Math.min(0.08, Math.max(orderPriceBuffer, Math.abs(candidate.score - 1.0) * 0.5));
-            double limitPrice = targetStock.currentPrice * (1.0 + buyBuffer);
+            double limitPrice = targetStock.currentPrice * (1.0 + buyBuffer - buyPriceSpreadDiscount);
             double reservedAmount = qtyToBuy * limitPrice;
             if (portfolio.reserveCash(reservedAmount)) {
                 if (model.market.submitBuyOrder(this, targetStock, qtyToBuy, limitPrice)) {

@@ -21,6 +21,12 @@ public class TraderDetailDTO {
     // Current holdings
     public List<Holding> holdings;
 
+    // Leverage & lifecycle events (BORROW, REPAY, MARGIN_CALL, FORCED_LIQUIDATION, BANKRUPTCY)
+    public List<AgentEvent> events;
+
+    // Aggregated leverage & lifecycle summary
+    public LifecycleSummary lifecycleSummary;
+
     /**
      * Trader daily data
      */
@@ -32,6 +38,9 @@ public class TraderDetailDTO {
         public double reservedCash;
         public double stockValue;
         public double riskTolerance;
+        public double borrowedCash;
+        public double netEquity;
+        public double marginRatio;
         public boolean isActive;
 
         public TraderDayData() {
@@ -49,12 +58,16 @@ public class TraderDetailDTO {
         public double reservedCash;
         public double stockValue;
         public double riskTolerance;
+        public double borrowedCash;
+        public double netEquity;
+        public double marginRatio;
 
         public TraderMetrics() {
         }
 
         public TraderMetrics(double totalAssets, double dailyPnl, double privateSavings,
-                double cash, double reservedCash, double stockValue, double riskTolerance) {
+                double cash, double reservedCash, double stockValue, double riskTolerance,
+                double borrowedCash, double netEquity, double marginRatio) {
             this.totalAssets = totalAssets;
             this.dailyPnl = dailyPnl;
             this.privateSavings = privateSavings;
@@ -62,7 +75,49 @@ public class TraderDetailDTO {
             this.reservedCash = reservedCash;
             this.stockValue = stockValue;
             this.riskTolerance = riskTolerance;
+            this.borrowedCash = borrowedCash;
+            this.netEquity = netEquity;
+            this.marginRatio = marginRatio;
         }
+    }
+
+    /**
+     * Single leverage or lifecycle event for this trader
+     */
+    public static class AgentEvent {
+        public long id;
+        public int day;
+        public String eventType;
+        public double amount;
+        public double borrowedAfter;
+        public double totalAssets;
+        public double netEquity;
+        public double marginRatio;
+        public String description;
+
+        public AgentEvent() {
+        }
+    }
+
+    /**
+     * Lifecycle & leverage event summary
+     */
+    public static class LifecycleSummary {
+        public int borrowCount;
+        public double totalBorrowedAmount;
+        public Integer firstBorrowDay;
+        public int repayCount;
+        public double totalRepaidAmount;
+        public Integer firstRepayDay;
+        public int marginCallCount;
+        public Integer firstMarginCallDay;
+        public int forcedLiquidationCount;
+        public Integer firstForcedLiquidationDay;
+        public boolean bankrupted;
+        public Integer bankruptcyDay;
+        public double currentBorrowedCash;
+        public double currentNetEquity;
+        public double currentMarginRatio;
     }
 
     /**

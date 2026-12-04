@@ -31,7 +31,8 @@ import {
   GridComponent, 
   TooltipComponent, 
   LegendComponent,
-  MarkLineComponent
+  MarkLineComponent,
+  MarkPointComponent
 } from 'echarts/components'
 import { useSimulationStore } from '@/stores/simulation'
 import { traderApi } from '@/services/api'
@@ -47,7 +48,8 @@ use([
   GridComponent, 
   TooltipComponent, 
   LegendComponent,
-  MarkLineComponent
+  MarkLineComponent,
+  MarkPointComponent
 ])
 
 const route = useRoute()
@@ -64,6 +66,7 @@ const { loading, fetch: fetchTrader } = useCancellableFetch<any>()
 const traderData = ref<any>(null)
 const trades = ref<any[]>([])
 const showEvents = ref(true)
+const selectedEventTypeFilter = ref<string>('ALL')
 
 // Social influence modal
 const showInfluenceModal = ref(false)
@@ -294,6 +297,200 @@ const riskOption = computed(() => {
   }
 })
 
+// Agent leverage & lifecycle events
+const agentEvents = computed<any[]>(() => traderData.value?.events || [])
+const lifecycleSummary = computed<any>(() => traderData.value?.lifecycleSummary || null)
+
+const eventTypeOptions = [
+  { label: 'All Events', value: 'ALL' },
+  { label: 'Margin Borrow', value: 'BORROW' },
+  { label: 'Debt Repay', value: 'REPAY' },
+  { label: 'Margin Call', value: 'MARGIN_CALL' },
+  { label: 'Forced Liquidation', value: 'FORCED_LIQUIDATION' },
+  { label: 'Bankruptcy', value: 'BANKRUPTCY' }
+]
+
+const filteredAgentEvents = computed(() => {
+  if (selectedEventTypeFilter.value === 'ALL') return agentEvents.value
+  return agentEvents.value.filter((ev: any) => ev.eventType === selectedEventTypeFilter.value)
+})
+
+function getEventTypeMeta(eventType: string): { label: string; tagType: 'info' | 'success' | 'warning' | 'error' | 'default'; color: string } {
+  switch (eventType) {
+    case 'BORROW':
+      return { label: 'Margin Borrow', tagType: 'info', color: '#2080f0' }
+    case 'REPAY':
+      return { label: 'Debt Repay', tagType: 'success', color: '#18a058' }
+    case 'MARGIN_CALL':
+      return { label: 'Margin Call', tagType: 'warning', color: '#f0a020' }
+    case 'FORCED_LIQUIDATION':
+      return { label: 'Forced Liquidation', tagType: 'error', color: '#d03050' }
+    case 'BANKRUPTCY':
+      return { label: 'Bankruptcy', tagType: 'error', color: '#8a1538' }
+    default:
+      return { label: eventType || 'Event', tagType: 'default', color: '#999' }
+  }
+}
+
+const agentEventColumns = [
+  { title: 'Day', key: 'day', width: 70, sorter: (a: any, b: any) => Number(a.day) - Number(b.day) },
+  {
+    title: 'Event',
+    key: 'eventType',
+    width: 165,
+    render: (row: any) => {
+      const meta = getEventTypeMeta(row.eventType)
+      return h(NTag, { type: meta.tagType, size: 'small', bordered: false }, { default: () => meta.label })
+    }
+  },
+  {
+    title: 'Amount',
+    key: 'amount',
+    width: 120,
+    render: (row: any) => formatLargeNumber(row.amount)
+  },
+  {
+    title: 'Debt After',
+    key: 'borrowedAfter',
+    width: 120,
+    render: (row: any) => formatLargeNumber(row.borrowedAfter)
+  },
+  {
+    title: 'Total Assets',
+    key: 'totalAssets',
+    width: 120,
+    render: (row: any) => formatLargeNumber(row.totalAssets)
+  },
+  {
+    title: 'Net Equity',
+    key: 'netEquity',
+    width: 120,
+    render: (row: any) => formatLargeNumber(row.netEquity)
+  },
+  {
+    title: 'Margin Ratio',
+    key: 'marginRatio',
+    width: 115,
+    render: (row: any) => {
+      const mr = Number(row.marginRatio || 0)
+      return mr > 0 ? (mr * 100).toFixed(1) + '%' : '-'
+    }
+  },
+  { title: 'Details', key: 'description', minWidth: 260 }
+]
+
+// Leverage debt & margin ratio timeline chart with agent lifecycle markers
+const leverageOption = computed(() => {
+  const hist = traderData.value?.history || []
+  if (hist.length === 0) return {}
+  const days = hist.map((d: any) => d.day)
+  const dayIndexSet = new Set(days.map((d: any) => Number(d)))
+  const debtSeries = hist.map((d: any) => Number(d.borrowedCash || 0))
+  const marginRatioSeries = hist.map((d: any) => {
+    const debt = Number(d.borrowedCash || 0)
+    const mr = Number(d.marginRatio || 0)
+    return debt > 0 && mr > 0 ? Number((mr * 100).toFixed(2)) : null
+  })
+
+  // Build agent-specific markLines grouped by day for key lifecycle events
+  const eventLinesByDay = new Map<number, any[]>()
+  for (const ev of agentEvents.value) {
+    const d = Number(ev.day)
+    if (!dayIndexSet.has(d)) continue
+    if (!eventLinesByDay.has(d)) eventLinesByDay.set(d, [])
+    eventLinesByDay.get(d)!.push(ev)
+  }
+
+  const markLineData: any[] = []
+  for (const [d, evs] of eventLinesByDay.entries()) {
+    const priorityOrder = ['BANKRUPTCY', 'FORCED_LIQUIDATION', 'MARGIN_CALL', 'BORROW', 'REPAY']
+    const topEv = [...evs].sort((a, b) => priorityOrder.indexOf(a.eventType) - priorityOrder.indexOf(b.eventType))[0]
+    const meta = getEventTypeMeta(topEv.eventType)
+    const idx = days.findIndex((x: any) => Number(x) === d)
+    if (idx < 0) continue
+    markLineData.push({
+      xAxis: idx,
+      lineStyle: { color: meta.color, type: 'dashed', width: 1.5 },
+      label: {
+        show: true,
+        formatter: `D${d} ${meta.label}`,
+        color: meta.color,
+        fontSize: 10
+      }
+    })
+  }
+
+  return {
+    backgroundColor: 'transparent',
+    tooltip: {
+      trigger: 'axis',
+      formatter: (params: any) => {
+        if (!Array.isArray(params) || params.length === 0) return ''
+        const dayNum = Number(params[0].axisValue)
+        const lines = [`<b>Day ${dayNum}</b>`]
+        for (const p of params) {
+          if (p.seriesName === 'Borrowed Debt') {
+            lines.push(`Borrowed Debt: ${formatLargeNumber(Number(p.value || 0))}`)
+          } else if (p.seriesName === 'Margin Ratio') {
+            lines.push(`Margin Ratio: ${p.value !== null && p.value !== undefined ? Number(p.value).toFixed(1) + '%' : 'No Debt'}`)
+          }
+        }
+        const dayEvs = agentEvents.value.filter((ev: any) => Number(ev.day) === dayNum)
+        if (dayEvs.length > 0) {
+          lines.push('<hr style="border:none;border-top:1px solid #444;margin:4px 0"/>')
+          for (const ev of dayEvs.slice(0, 6)) {
+            const meta = getEventTypeMeta(ev.eventType)
+            lines.push(`<span style="color:${meta.color}">●</span> ${meta.label}: ${formatLargeNumber(Number(ev.amount || 0))}`)
+          }
+          if (dayEvs.length > 6) {
+            lines.push(`... +${dayEvs.length - 6} more events`)
+          }
+        }
+        return lines.join('<br/>')
+      }
+    },
+    legend: {
+      data: ['Borrowed Debt', 'Margin Ratio'],
+      textStyle: { color: '#888' }
+    },
+    grid: { left: '12px', right: '16px', top: '18%', bottom: '10%', containLabel: true },
+    xAxis: { type: 'category', data: days },
+    yAxis: [
+      {
+        type: 'value',
+        name: 'Debt',
+        splitLine: { lineStyle: { color: '#333' } },
+        axisLabel: { formatter: (v: any) => formatAxisNumber(v), color: '#888' }
+      },
+      {
+        type: 'value',
+        name: 'Margin %',
+        splitLine: { show: false },
+        axisLabel: { formatter: (v: any) => Number(v).toFixed(0) + '%', color: '#888' }
+      }
+    ],
+    series: [
+      {
+        name: 'Borrowed Debt',
+        type: 'line',
+        yAxisIndex: 0,
+        areaStyle: { color: 'rgba(240, 160, 32, 0.20)' },
+        itemStyle: { color: '#f0a020' },
+        data: debtSeries,
+        markLine: markLineData.length > 0 ? { symbol: 'none', data: markLineData } : undefined
+      },
+      {
+        name: 'Margin Ratio',
+        type: 'line',
+        yAxisIndex: 1,
+        connectNulls: false,
+        itemStyle: { color: '#18a058' },
+        data: marginRatioSeries
+      }
+    ]
+  }
+})
+
 // Social Network Graph from selected trade
 const socialGraphOption = computed(() => {
   if (selectedInfluenceData.value.length === 0) return {}
@@ -498,10 +695,19 @@ onMounted(() => {
       <NBreadcrumbItem>{{ traderId !== undefined ? traderId : 'N/A' }}</NBreadcrumbItem>
     </NBreadcrumb>
     
-    <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 24px">
+    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 24px">
       <h1 style="margin: 0">Trader {{ traderId !== undefined ? traderId : 'N/A' }} Deep Dive</h1>
       <NTag :type="traderData?.isActive ? 'success' : 'error'" size="large">
         {{ traderData?.traderType || '-' }}
+      </NTag>
+      <NTag v-if="lifecycleSummary?.bankrupted" type="error" size="large" :bordered="false">
+        Bankrupt · Day {{ lifecycleSummary.bankruptcyDay }}
+      </NTag>
+      <NTag v-else-if="traderData && !traderData.isActive" type="warning" size="large" :bordered="false">
+        Inactive
+      </NTag>
+      <NTag v-else-if="traderData" type="success" size="medium" :bordered="false">
+        Active
       </NTag>
     </div>
     
@@ -545,7 +751,82 @@ onMounted(() => {
           <NGridItem><NCard>
             <NStatistic label="Risk Tolerance" :value="traderData?.currentMetrics?.riskTolerance?.toFixed(2) || '-'" />
           </NCard></NGridItem>
+          <NGridItem><NCard>
+            <NStatistic label="Net Equity" :value="formatLargeNumber(traderData?.currentMetrics?.netEquity)" />
+          </NCard></NGridItem>
+          <NGridItem><NCard>
+            <NStatistic label="Borrowed Debt">
+              <span :class="(traderData?.currentMetrics?.borrowedCash || 0) > 0 ? 'negative' : ''">
+                {{ formatLargeNumber(traderData?.currentMetrics?.borrowedCash) }}
+              </span>
+            </NStatistic>
+          </NCard></NGridItem>
+          <NGridItem><NCard>
+            <NStatistic label="Margin Ratio" :value="(traderData?.currentMetrics?.borrowedCash || 0) > 0 && (traderData?.currentMetrics?.marginRatio || 0) > 0 ? ((traderData.currentMetrics.marginRatio * 100).toFixed(1) + '%') : 'No Debt'" />
+          </NCard></NGridItem>
+          <NGridItem><NCard>
+            <NStatistic label="Account Status">
+              <span :class="lifecycleSummary?.bankrupted ? 'negative' : 'positive'">
+                {{ lifecycleSummary?.bankrupted ? `Bankrupt D${lifecycleSummary.bankruptcyDay}` : (traderData?.isActive ? 'Active' : 'Inactive') }}
+              </span>
+            </NStatistic>
+          </NCard></NGridItem>
         </NGrid>
+
+        <!-- Leverage & Lifecycle Summary Strip -->
+        <NCard title="Leverage & Account Lifecycle Summary" style="margin-bottom: 24px">
+          <NGrid :cols="5" :x-gap="16" :y-gap="12">
+            <NGridItem>
+              <NStatistic label="Margin Borrow" :value="lifecycleSummary?.borrowCount || 0">
+                <template #suffix>
+                  <NText depth="3" style="font-size: 12px; margin-left: 4px;">
+                    {{ lifecycleSummary?.firstBorrowDay ? `First D${lifecycleSummary.firstBorrowDay}` : 'None' }}
+                  </NText>
+                </template>
+              </NStatistic>
+              <NText depth="3" style="font-size: 12px;">
+                Total: {{ formatLargeNumber(lifecycleSummary?.totalBorrowedAmount || 0) }}
+              </NText>
+            </NGridItem>
+            <NGridItem>
+              <NStatistic label="Debt Repay" :value="lifecycleSummary?.repayCount || 0">
+                <template #suffix>
+                  <NText depth="3" style="font-size: 12px; margin-left: 4px;">
+                    {{ lifecycleSummary?.firstRepayDay ? `First D${lifecycleSummary.firstRepayDay}` : 'None' }}
+                  </NText>
+                </template>
+              </NStatistic>
+              <NText depth="3" style="font-size: 12px;">
+                Total: {{ formatLargeNumber(lifecycleSummary?.totalRepaidAmount || 0) }}
+              </NText>
+            </NGridItem>
+            <NGridItem>
+              <NStatistic label="Margin Calls" :value="lifecycleSummary?.marginCallCount || 0">
+                <template #suffix>
+                  <NText depth="3" style="font-size: 12px; margin-left: 4px;">
+                    {{ lifecycleSummary?.firstMarginCallDay ? `First D${lifecycleSummary.firstMarginCallDay}` : 'None' }}
+                  </NText>
+                </template>
+              </NStatistic>
+            </NGridItem>
+            <NGridItem>
+              <NStatistic label="Forced Liquidations" :value="lifecycleSummary?.forcedLiquidationCount || 0">
+                <template #suffix>
+                  <NText depth="3" style="font-size: 12px; margin-left: 4px;">
+                    {{ lifecycleSummary?.firstForcedLiquidationDay ? `First D${lifecycleSummary.firstForcedLiquidationDay}` : 'None' }}
+                  </NText>
+                </template>
+              </NStatistic>
+            </NGridItem>
+            <NGridItem>
+              <NStatistic label="Bankruptcy">
+                <span :class="lifecycleSummary?.bankrupted ? 'negative' : 'positive'">
+                  {{ lifecycleSummary?.bankrupted ? `Day ${lifecycleSummary.bankruptcyDay}` : 'No' }}
+                </span>
+              </NStatistic>
+            </NGridItem>
+          </NGrid>
+        </NCard>
 
         <!-- Period Performance Analysis -->
         <NCard title="Period Return & Risk Analysis" style="margin-bottom: 24px">
@@ -640,6 +921,9 @@ onMounted(() => {
                 <NCard title="Cumulative Return" style="margin-bottom: 16px">
                   <VChart :option="cumulativeReturnOption" style="height: 220px" autoresize />
                 </NCard>
+                <NCard title="Leverage Debt & Margin Ratio" style="margin-bottom: 16px">
+                  <VChart :option="leverageOption" style="height: 240px" autoresize />
+                </NCard>
                 <NCard title="Risk Tolerance">
                   <VChart :option="riskOption" style="height: 200px" autoresize />
                 </NCard>
@@ -653,6 +937,39 @@ onMounted(() => {
             </NGrid>
           </NTabPane>
           
+          <!-- Leverage & Lifecycle Events Tab -->
+          <NTabPane name="events" :tab="`Leverage & Lifecycle Events · ${agentEvents.length}`">
+            <NCard title="Borrow, Repay, Margin Call, Forced Liquidation & Bankruptcy Log">
+              <template #header-extra>
+                <NSpace size="small">
+                  <NButton
+                    v-for="opt in eventTypeOptions"
+                    :key="opt.value"
+                    size="small"
+                    :type="selectedEventTypeFilter === opt.value ? 'primary' : 'default'"
+                    :secondary="selectedEventTypeFilter !== opt.value"
+                    @click="selectedEventTypeFilter = opt.value"
+                  >
+                    {{ opt.label }}
+                  </NButton>
+                </NSpace>
+              </template>
+              <NDataTable
+                v-if="filteredAgentEvents.length > 0"
+                :columns="agentEventColumns"
+                :data="filteredAgentEvents"
+                :bordered="false"
+                size="small"
+                :max-height="500"
+                :pagination="{ pageSize: 20 }"
+              />
+              <NEmpty
+                v-else
+                description="No leverage or lifecycle events recorded for this trader."
+              />
+            </NCard>
+          </NTabPane>
+
           <!-- Trade Details Tab -->
           <NTabPane name="trades" tab="Trade Records">
             <NAlert type="info" title="Trade Influence" style="margin-bottom: 12px">

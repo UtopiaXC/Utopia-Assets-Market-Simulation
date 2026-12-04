@@ -24,7 +24,7 @@ public final class Config {
     // P = [L_limit, Lev_max, Th_halt, N_settle]
     // ============================================================
     public static final double POLICY_PRICE_LIMIT_RATIO = 0.10;           // ±10%
-    public static final double POLICY_CIRCUIT_BREAKER_THRESHOLD = 0.07;   // 7% index drop → halt
+    public static final double POLICY_CIRCUIT_BREAKER_THRESHOLD = 0.0;    // 0 = disabled (no circuit breaker)
     public static final double POLICY_MAX_LEVERAGE_RATIO = 2.0;           // 2x leverage
     public static final int POLICY_SETTLEMENT_DAYS = 1;                   // T+1
 
@@ -89,7 +89,7 @@ public final class Config {
     public static final int AGENT_NOISE_TRADE_INTERVAL_MIN_DAYS = 1;
     public static final int AGENT_NOISE_TRADE_INTERVAL_MAX_DAYS = 2;
 
-    public static final double AGENT_INSTITUTIONAL_DAILY_SCAN_RATIO = 0.05;
+    public static final double AGENT_INSTITUTIONAL_DAILY_SCAN_RATIO = 0.12;
     public static final double AGENT_RETAIL_DAILY_SCAN_RATIO = 0.05;
     public static final double AGENT_NOISE_DAILY_SCAN_RATIO = 0.10;
 
@@ -100,8 +100,8 @@ public final class Config {
     // 机构行为 / Institutional Behaviors
     public static final double AGENT_INSTITUTIONAL_BANKRUPTCY_THRESHOLD = 0.20;
 
-    // 散户进出场参数 / Retail Trader Lifecycle
-    public static final double AGENT_RETAIL_DESPAIR_THRESHOLD = 0.20;
+    // 散户进出场参数 / Retail Trader Lifecycle (低于强平残余净权益阈值，确保先触发强平再判定破产)
+    public static final double AGENT_RETAIL_DESPAIR_THRESHOLD = 0.05;
     public static final double AGENT_RETAIL_PRINCIPAL_SECURE_BUFFER = 1.05;
     public static final double AGENT_RETAIL_PROFIT_SKIM_TRIGGER = 0.50;
     public static final double AGENT_RETAIL_PROFIT_SKIM_RATIO = 0.20;
@@ -141,10 +141,10 @@ public final class Config {
     public static final double VALUATION_TREND_WEIGHT_NOISE = 0.60;
     public static final double VALUATION_NOISE_STDDEV_NOISE = 0.06;
     public static final int VALUATION_LOOKBACK_DAYS_NOISE = 5;
-    public static final double VALUATION_VOLATILITY_REF = 0.006;
-    public static final double VALUATION_TREND_EXTRAPOLATION_INST = 0.40;
-    public static final double VALUATION_TREND_EXTRAPOLATION_RETAIL = 0.85;
-    public static final double VALUATION_TREND_EXTRAPOLATION_NOISE = 1.05;
+    public static final double VALUATION_VOLATILITY_REF = 0.015;
+    public static final double VALUATION_TREND_EXTRAPOLATION_INST = 0.25;
+    public static final double VALUATION_TREND_EXTRAPOLATION_RETAIL = 0.45;
+    public static final double VALUATION_TREND_EXTRAPOLATION_NOISE = 0.60;
     public static final double VALUATION_NOISE_T_DF = 3.0;
 
     // ============================================================
