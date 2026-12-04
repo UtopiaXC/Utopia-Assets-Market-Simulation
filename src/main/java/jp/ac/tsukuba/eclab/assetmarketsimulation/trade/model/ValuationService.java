@@ -92,28 +92,30 @@ public class ValuationService {
         // 2. 社交估值 V_social
         double vSocial = calculateSocialValue(stock, neighbors, similarities);
 
-        // 3. 趋势估值 V_trend
+        // 3. 趋势估值 V_trend (乘以个体趋势外推系数 λ_i 并限幅，防止指数级泡沫失控)
         double priceReturn = market.getPriceReturn(stock, lookbackDays);
-        double vTrend = stock.currentPrice * (1.0 + priceReturn);
+        double clampedTrendReturn = Math.max(-0.22, Math.min(0.22, agent.trendExtrapolation * priceReturn));
+        double vTrend = stock.currentPrice * (1.0 + clampedTrendReturn);
 
         // 4. 动态权重调整
         double beta = agent.socialSensitivity;
         double sigma = market.getMarketVolatility(20); // 近20天波动率
-        double thHalt = policy.getCircuitBreakerThreshold();
         double priceLimitRatio = policy.getPriceLimitRatio();
-        double deltaP = stock.limitUp - stock.currentPrice;
-        double epsilon = 0.001;
 
         // w'_fund = w_fund_base (基本面权重不变)
         double wFundPrime = wFundBase;
 
-        // w'_social = w_social_base × (1 + β × σ / Th_halt) × (1 - censorshipDamping)
-        double socialBoost = (thHalt > 0) ? (beta * sigma / thHalt) : 0;
+        // w'_social = w_social_base × (1 + β × min(9, (σ / σ_ref)^2)) × (1 - censorshipDamping)
+        double sigmaRef = Config.VALUATION_VOLATILITY_REF;
+        double volRatio = sigma / Math.max(1e-4, sigmaRef);
+        double socialBoost = beta * Math.min(9.0, volRatio * volRatio);
         double censorshipDamping = 1.0 - Math.min(1.0, Math.max(0.0, policy.getOpinionCensorshipDamping()));
         double wSocialPrime = wSocialBase * (1.0 + socialBoost) * censorshipDamping;
 
-        // w'_trend = w_trend_base × (1 + β × |R_t^τ| / (ΔP + ε))
-        double trendBoost = (deltaP + epsilon > 0) ? (beta * Math.abs(priceReturn) / (deltaP + epsilon)) : 0;
+        // w'_trend = w_trend_base × (1 + β × min(6, (|R_t^τ| / R_ref)^2))
+        double refReturn = Math.max(0.01, Math.min(priceLimitRatio, 0.03));
+        double trendRatio = Math.abs(priceReturn) / refReturn;
+        double trendBoost = beta * Math.min(6.0, trendRatio * trendRatio);
         double wTrendPrime = wTrendBase * (1.0 + trendBoost);
 
         // 归一化
@@ -128,6 +130,13 @@ public class ValuationService {
         // 市场情绪/信心冲击 (Sentiment Crash Shock)
         if (market.shockManager != null) {
             belief *= market.shockManager.getActiveSentimentMultiplier(market.getCurrentDay());
+        }
+
+        // 公共信息流 / 市场情绪异质性响应 (机构重基本面锚定，散户/噪声交易者对公共消息反应更敏感)
+        double publicNews = market.getDailyPublicNewsSignal();
+        if (publicNews != 0.0) {
+            double newsReactivity = 0.25 + 1.10 * (1.0 - wFund);
+            belief *= (1.0 + publicNews * newsReactivity);
         }
 
         // 加入噪声

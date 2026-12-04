@@ -6,6 +6,7 @@ import jp.ac.tsukuba.eclab.assetmarketsimulation.market.Market;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.market.Sector;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.market.Stock;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.scenario.MarketScenario;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.scenario.SimulationEvent;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.trade.model.LeverageService;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.trade.model.SocialNetwork;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.trade.model.ValuationService;
@@ -16,8 +17,6 @@ import jp.ac.tsukuba.eclab.assetmarketsimulation.trade.trader.RetailTrader;
 import sim.engine.SimState;
 import sim.engine.Steppable;
 import sim.util.Bag;
-
-import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Core ABM simulation.
@@ -54,6 +53,8 @@ public class StockMarketSim extends SimState {
     private int stepsPerDay = Config.MARKET_STEPS_PER_DAY;
     private int socialTopK = Config.SOCIAL_TOP_K_NEIGHBORS;
     private MarketScenario scenario;
+    private final java.util.List<SimulationEvent> scenarioEvents = new java.util.ArrayList<>();
+    private final java.util.List<SimulationEvent> manualEvents = new java.util.ArrayList<>();
 
     // Lifecycle config
     private int targetPopulation = Config.ECONOMY_TARGET_POPULATION;
@@ -70,11 +71,34 @@ public class StockMarketSim extends SimState {
     public void setStepsPerDay(int steps) { this.stepsPerDay = steps; }
     public void setSocialTopK(int topK) { this.socialTopK = topK; }
     public void setScenario(MarketScenario scenario) { this.scenario = scenario; }
+    public MarketScenario getScenario() { return this.scenario; }
     public void setSimulationConfig(SimulationConfig config) { this.simulationConfig = config; }
+    public SimulationConfig getSimulationConfig() { return this.simulationConfig; }
+
+    public synchronized void registerScenarioEvent(SimulationEvent event) {
+        if (event != null) {
+            this.scenarioEvents.add(event);
+        }
+    }
+
+    public synchronized java.util.List<SimulationEvent> getScenarioEvents() {
+        return new java.util.ArrayList<>(this.scenarioEvents);
+    }
+
+    public synchronized void registerManualEvent(SimulationEvent event) {
+        if (event != null && !this.manualEvents.contains(event)) {
+            this.manualEvents.add(event);
+        }
+    }
+
+    public synchronized java.util.List<SimulationEvent> getManualEvents() {
+        return new java.util.ArrayList<>(this.manualEvents);
+    }
 
     @Override
     public void start() {
         super.start();
+        this.scenarioEvents.clear();
 
         // 1. Create market
         market = new Market(this.stepsPerDay);
@@ -88,9 +112,11 @@ public class StockMarketSim extends SimState {
         // 3. Create services
         valuation = (simulationConfig != null) ? new ValuationService(simulationConfig) : new ValuationService();
         socialNetwork = (simulationConfig != null) ? new SocialNetwork(simulationConfig) : new SocialNetwork(socialTopK, Config.SOCIAL_NETWORK_REBUILD_INTERVAL);
+        socialNetwork.setNetworkSeed(this.seed());
         leverageService = (simulationConfig != null) ? new LeverageService(simulationConfig) : new LeverageService();
 
         // 4. Create agents
+        this.targetPopulation = (simulationConfig != null) ? simulationConfig.getTotalAgents() : Config.ECONOMY_TARGET_POPULATION;
         traders = new Bag();
         createAgents();
 
@@ -103,7 +129,7 @@ public class StockMarketSim extends SimState {
                 bt.setLastDayNav(bt.calculateCurrentNav());
             }
         }
-        socialNetwork.rebuild(traders);
+        socialNetwork.rebuild(traders, 0);
 
         // 6. Social wealth pool
         double totalCapital = (simulationConfig != null) ? simulationConfig.getTotalCapitalPool() : Config.ECONOMY_TOTAL_CAPITAL_POOL;
@@ -121,6 +147,7 @@ public class StockMarketSim extends SimState {
         dbLogger.setup(this);
 
         // 8. Schedule core components
+        schedule.scheduleRepeating(0, -1, new ScheduledEventDispatcher());
         schedule.scheduleRepeating(market, 0, 1.0);     // Market runs every step
         schedule.scheduleRepeating(dbLogger, 998, stepsPerDay);  // Logger runs end of each day
 
@@ -149,6 +176,10 @@ public class StockMarketSim extends SimState {
             scenario.apply(this);
         }
 
+        if (dbLogger != null) {
+            dbLogger.syncScheduledEvents();
+        }
+
         System.out.println("=== Simulation Started ===");
         System.out.println("Stocks: " + numStocks);
         System.out.println("Agents: " + traders.size());
@@ -166,54 +197,71 @@ public class StockMarketSim extends SimState {
         double instPopRatio = (simulationConfig != null) ? simulationConfig.getInstitutionalRatio() : Config.AGENT_INSTITUTIONAL_POPULATION_RATIO;
         double instCapRatio = (simulationConfig != null) ? simulationConfig.getInstitutionalCapitalRatio() : Config.AGENT_INSTITUTIONAL_CAPITAL_RATIO;
         double retSubRatio = (simulationConfig != null) ? simulationConfig.getRetailSubRatio() : Config.AGENT_RETAIL_SUB_RATIO;
+        double retCapSubRatio = (simulationConfig != null) ? simulationConfig.getRetailCapitalSubRatio() : Config.AGENT_RETAIL_CAPITAL_SUB_RATIO;
+
+        double instInvestRatio = (simulationConfig != null) ? simulationConfig.getInstInvestRatio() : Config.AGENT_INSTITUTIONAL_INVEST_RATIO;
+        double retailInvestRatio = (simulationConfig != null) ? simulationConfig.getRetailInvestRatio() : Config.AGENT_RETAIL_INVEST_RATIO;
+        double noiseInvestRatio = (simulationConfig != null) ? simulationConfig.getNoiseInvestRatio() : Config.AGENT_NOISE_INVEST_RATIO;
 
         int numInstitutional = (int) (totalAgents * instPopRatio);
         int numRetailNoise = Math.max(1, totalAgents - numInstitutional);
         int numRetail = (int) (numRetailNoise * retSubRatio);
         int numNoise = Math.max(0, numRetailNoise - numRetail);
 
-        // Capital splits
+        // Capital splits (Institutional / Retail / Noise)
         double institutionalCapitalPool = totalCapitalPool * instCapRatio;
         double retailNoiseCapitalPool = totalCapitalPool - institutionalCapitalPool;
+        double retailCapitalPool = retailNoiseCapitalPool * retCapSubRatio;
+        double noiseCapitalPool = retailNoiseCapitalPool - retailCapitalPool;
 
         double avgInstitutionalCash = numInstitutional > 0 ? institutionalCapitalPool / numInstitutional : 0;
-        double avgRetailNoiseCash = numRetailNoise > 0 ? retailNoiseCapitalPool / numRetailNoise : 0;
+        double avgRetailCash = numRetail > 0 ? retailCapitalPool / numRetail : (numRetailNoise > 0 ? retailNoiseCapitalPool / numRetailNoise : 0);
+        double avgNoiseCash = numNoise > 0 ? noiseCapitalPool / numNoise : avgRetailCash;
 
         int traderId = 0;
 
         // Institutional traders
         for (int i = 0; i < numInstitutional; i++) {
-            double cash = Config.nextGaussian(random, avgInstitutionalCash,
+            double totalWealth = Config.nextGaussian(random, avgInstitutionalCash,
                     avgInstitutionalCash * Config.AGENT_INSTITUTIONAL_CASH_STDDEV_RATIO,
                     avgInstitutionalCash * 0.1, avgInstitutionalCash * 3.0);
+            double activeCash = totalWealth * instInvestRatio;
             double riskTol = 0.2 + random.nextDouble() * 0.4;
             int maxStocks = Config.AGENT_INSTITUTIONAL_MAX_STOCKS_MIN +
                     random.nextInt(Config.AGENT_INSTITUTIONAL_MAX_STOCKS_MAX - Config.AGENT_INSTITUTIONAL_MAX_STOCKS_MIN + 1);
-            InstitutionalTrader t = new InstitutionalTrader(traderId++, cash, riskTol, maxStocks, simulationConfig);
+            InstitutionalTrader t = new InstitutionalTrader(traderId++, activeCash, riskTol, maxStocks, simulationConfig);
+            t.trendExtrapolation = Config.nextGaussian(random, Config.VALUATION_TREND_EXTRAPOLATION_INST, 0.10, 0.20, 0.65);
+            t.privateSavings = Math.max(0.0, totalWealth - activeCash);
             traders.add(t);
         }
 
         // Retail traders
         for (int i = 0; i < numRetail; i++) {
-            double cash = Config.nextGaussian(random, avgRetailNoiseCash,
-                    avgRetailNoiseCash * Config.AGENT_RETAIL_NOISE_CASH_STDDEV_RATIO,
-                    avgRetailNoiseCash * 0.05, avgRetailNoiseCash * 5.0);
+            double totalWealth = Config.nextGaussian(random, avgRetailCash,
+                    avgRetailCash * Config.AGENT_RETAIL_NOISE_CASH_STDDEV_RATIO,
+                    avgRetailCash * 0.05, avgRetailCash * 5.0);
+            double activeCash = totalWealth * retailInvestRatio;
             double riskTol = 0.3 + random.nextDouble() * 0.5;
             int maxStocks = Config.AGENT_RETAIL_MAX_STOCKS_MIN +
                     random.nextInt(Config.AGENT_RETAIL_MAX_STOCKS_MAX - Config.AGENT_RETAIL_MAX_STOCKS_MIN + 1);
-            RetailTrader t = new RetailTrader(traderId++, cash, riskTol, maxStocks, simulationConfig);
+            RetailTrader t = new RetailTrader(traderId++, activeCash, riskTol, maxStocks, simulationConfig);
+            t.trendExtrapolation = Config.nextGaussian(random, Config.VALUATION_TREND_EXTRAPOLATION_RETAIL, 0.20, 0.35, 1.20);
+            t.privateSavings = Math.max(0.0, totalWealth - activeCash);
             traders.add(t);
         }
 
         // Noise traders
         for (int i = 0; i < numNoise; i++) {
-            double cash = Config.nextGaussian(random, avgRetailNoiseCash,
-                    avgRetailNoiseCash * Config.AGENT_RETAIL_NOISE_CASH_STDDEV_RATIO,
-                    avgRetailNoiseCash * 0.05, avgRetailNoiseCash * 5.0);
+            double totalWealth = Config.nextGaussian(random, avgNoiseCash,
+                    avgNoiseCash * Config.AGENT_RETAIL_NOISE_CASH_STDDEV_RATIO,
+                    avgNoiseCash * 0.05, avgNoiseCash * 5.0);
+            double activeCash = totalWealth * noiseInvestRatio;
             double riskTol = 0.5 + random.nextDouble() * 0.5;
             int maxStocks = Config.AGENT_NOISE_MAX_STOCKS_MIN +
                     random.nextInt(Config.AGENT_NOISE_MAX_STOCKS_MAX - Config.AGENT_NOISE_MAX_STOCKS_MIN + 1);
-            NoiseTrader t = new NoiseTrader(traderId++, cash, riskTol, maxStocks, simulationConfig);
+            NoiseTrader t = new NoiseTrader(traderId++, activeCash, riskTol, maxStocks, simulationConfig);
+            t.trendExtrapolation = Config.nextGaussian(random, Config.VALUATION_TREND_EXTRAPOLATION_NOISE, 0.25, 0.45, 1.45);
+            t.privateSavings = Math.max(0.0, totalWealth - activeCash);
             traders.add(t);
         }
 
@@ -270,6 +318,7 @@ public class StockMarketSim extends SimState {
                     }
 
                     socialWealthPool += Math.max(0, returnedTotal);
+                    market.cancelTraderOrders(t);
                     t.portfolio.clear();
                     t.privateSavings = 0;
                     t.setActive(false);
@@ -284,10 +333,19 @@ public class StockMarketSim extends SimState {
                 }
             }
 
-            // 2. FOMO entry
-            if (day > 10) {
-                double recentReturn = market.getRecentReturn(10);
-                if (recentReturn > 0) {
+            // 2. Bullish savings inflow & FOMO entry (5-day cumulative return > 2%)
+            if (day > Config.ECONOMY_FOMO_LOOKBACK_DAYS) {
+                double recentReturn = market.getRecentReturn(Config.ECONOMY_FOMO_LOOKBACK_DAYS);
+                if (recentReturn > Config.ECONOMY_FOMO_RETURN_THRESHOLD) {
+                    // Existing traders transfer a small fraction of privateSavings into active portfolio cash
+                    for (int i = 0; i < traders.size(); i++) {
+                        if (traders.get(i) instanceof BaseTrader bt && bt.isActive() && bt.privateSavings > 1000) {
+                            if (random.nextDouble() < 0.05) {
+                                bt.transferFromSavings(bt.privateSavings * 0.10);
+                            }
+                        }
+                    }
+
                     double fomoBoost = recentReturn * fomoSensitivity;
                     double entryProbability = baseEntryProb * (1.0 + fomoBoost);
 
@@ -296,27 +354,42 @@ public class StockMarketSim extends SimState {
                         if (traders.get(i) instanceof BaseTrader bt && bt.isActive()) activeCount++;
                     }
 
-                    if (activeCount < targetPopulation && random.nextDouble() < entryProbability) {
-                        double entryCapital = Math.min(socialWealthPool * 0.001, socialWealthPool);
-                        if (entryCapital > 1000) {
-                            socialWealthPool -= entryCapital;
-                            int newId = traders.size();
-                            double riskTol = random.nextDouble() * 0.6 + 0.3;
-                            int maxStocks = random.nextInt(10) + 3;
+                    double retailInvestRatio = (simulationConfig != null) ? simulationConfig.getRetailInvestRatio() : Config.AGENT_RETAIL_INVEST_RATIO;
+                    double noiseInvestRatio = (simulationConfig != null) ? simulationConfig.getNoiseInvestRatio() : Config.AGENT_NOISE_INVEST_RATIO;
+                    int maxEntriesPerDay = Math.max(1, targetPopulation / 100);
 
-                            BaseTrader newTrader;
-                            if (random.nextDouble() < 0.5) {
-                                newTrader = new RetailTrader(newId, entryCapital, riskTol, maxStocks, simulationConfig);
-                            } else {
-                                newTrader = new NoiseTrader(newId, entryCapital, riskTol, maxStocks, simulationConfig);
-                            }
+                    for (int trial = 0; trial < maxEntriesPerDay && activeCount < targetPopulation; trial++) {
+                        if (random.nextDouble() >= entryProbability) continue;
 
-                            traders.add(newTrader);
-                            schedule.scheduleRepeating(newTrader, 1, 1.0);
+                        double entryCapital = Math.min(socialWealthPool * 0.002, socialWealthPool);
+                        if (entryCapital <= 1000) break;
 
-                            if (dbLogger != null) {
-                                dbLogger.logNewAgent(newTrader);
-                            }
+                        socialWealthPool -= entryCapital;
+                        int newId = traders.size();
+                        double riskTol = random.nextDouble() * 0.6 + 0.3;
+
+                        boolean isRetail = random.nextDouble() < ((simulationConfig != null) ? simulationConfig.getRetailSubRatio() : Config.AGENT_RETAIL_SUB_RATIO);
+                        BaseTrader newTrader;
+                        if (isRetail) {
+                            int maxStocks = Config.AGENT_RETAIL_MAX_STOCKS_MIN +
+                                    random.nextInt(Config.AGENT_RETAIL_MAX_STOCKS_MAX - Config.AGENT_RETAIL_MAX_STOCKS_MIN + 1);
+                            double activeCash = entryCapital * retailInvestRatio;
+                            newTrader = new RetailTrader(newId, activeCash, riskTol, maxStocks, simulationConfig);
+                            newTrader.privateSavings = Math.max(0.0, entryCapital - activeCash);
+                        } else {
+                            int maxStocks = Config.AGENT_NOISE_MAX_STOCKS_MIN +
+                                    random.nextInt(Config.AGENT_NOISE_MAX_STOCKS_MAX - Config.AGENT_NOISE_MAX_STOCKS_MIN + 1);
+                            double activeCash = entryCapital * noiseInvestRatio;
+                            newTrader = new NoiseTrader(newId, activeCash, riskTol, maxStocks, simulationConfig);
+                            newTrader.privateSavings = Math.max(0.0, entryCapital - activeCash);
+                        }
+
+                        traders.add(newTrader);
+                        schedule.scheduleRepeating(newTrader, 1, 1.0);
+                        activeCount++;
+
+                        if (dbLogger != null) {
+                            dbLogger.logNewAgent(newTrader);
                         }
                     }
                 }
@@ -383,6 +456,37 @@ public class StockMarketSim extends SimState {
             // 更新社交网络权重 (基于最新信誉，供次日 T+1 交易使用)
             if (socialNetwork != null) {
                 socialNetwork.updateDynamicWeights(traders);
+            }
+        }
+    }
+
+    /**
+     * 固定挂载的统一事件调度器：在不改动 MASON Schedule 堆结构的前提下按目标交易日触发剧本与手动事件，
+     * 保证不同场景在首个事件发生前拥有完全一致的智能体调度顺序与状态轨迹。
+     */
+    private class ScheduledEventDispatcher implements Steppable {
+        @Override
+        public void step(SimState state) {
+            long currentStep = schedule.getSteps();
+            java.util.List<SimulationEvent> toExecute = null;
+            synchronized (StockMarketSim.this) {
+                for (SimulationEvent ev : scenarioEvents) {
+                    if (!ev.isExecuted() && currentStep >= (long) ev.getTargetDay() * stepsPerDay) {
+                        if (toExecute == null) toExecute = new java.util.ArrayList<>();
+                        toExecute.add(ev);
+                    }
+                }
+                for (SimulationEvent ev : manualEvents) {
+                    if (!ev.isExecuted() && currentStep >= (long) ev.getTargetDay() * stepsPerDay) {
+                        if (toExecute == null) toExecute = new java.util.ArrayList<>();
+                        toExecute.add(ev);
+                    }
+                }
+            }
+            if (toExecute != null) {
+                for (SimulationEvent ev : toExecute) {
+                    ev.step(state);
+                }
             }
         }
     }

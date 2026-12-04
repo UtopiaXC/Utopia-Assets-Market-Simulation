@@ -21,20 +21,22 @@ public class StylizedFactsService {
     private DatabaseService databaseService;
 
     public StylizedFactsDTO getStylizedFacts(String dbFile, Integer stockId) {
-        StylizedFactsDTO result = new StylizedFactsDTO();
-        result.stockId = (stockId != null && stockId >= 0) ? stockId : null;
+        return getStylizedFacts(dbFile, stockId, 0);
+    }
 
+    public StylizedFactsDTO getStylizedFacts(String dbFile, Integer stockId, int warmupDays) {
         try (SqlSession session = databaseService.openSession(dbFile)) {
             StockMapper stockMapper = session.getMapper(StockMapper.class);
             List<StockEntity> stocks = stockMapper.selectAll();
-            result.availableStocks = new ArrayList<>();
+            List<StockOption> availableStocks = new ArrayList<>();
             if (stocks != null) {
                 for (StockEntity s : stocks) {
-                    result.availableStocks.add(new StockOption(s.getId(), s.getStockCode(), s.getStockCode() + " (" + s.getSectorName() + ")"));
+                    availableStocks.add(new StockOption(s.getId(), s.getStockCode(), s.getStockCode() + " (" + s.getSectorName() + ")"));
                 }
             }
 
             List<Double> prices = new ArrayList<>();
+            String targetName;
             if (stockId != null && stockId >= 0) {
                 StockDailyMapper stockDailyMapper = session.getMapper(StockDailyMapper.class);
                 List<StockDailyEntity> dailyList = stockDailyMapper.selectByStockId(stockId);
@@ -47,7 +49,7 @@ public class StylizedFactsService {
                         }
                     }
                 }
-                result.targetName = code;
+                targetName = code;
                 if (dailyList != null) {
                     for (StockDailyEntity sde : dailyList) {
                         if (sde.getClose() != null && sde.getClose() > 0) {
@@ -56,7 +58,7 @@ public class StylizedFactsService {
                     }
                 }
             } else {
-                result.targetName = "Market Composite Index";
+                targetName = "Market Composite Index";
                 MarketDailyMapper marketDailyMapper = session.getMapper(MarketDailyMapper.class);
                 List<MarketDailyEntity> marketList = marketDailyMapper.selectAll();
                 if (marketList != null) {
@@ -71,7 +73,7 @@ public class StylizedFactsService {
                     int fallbackId = stocks.get(0).getId();
                     StockDailyMapper stockDailyMapper = session.getMapper(StockDailyMapper.class);
                     List<StockDailyEntity> dailyList = stockDailyMapper.selectByStockId(fallbackId);
-                    result.targetName = stocks.get(0).getStockCode() + " (Fallback Stock)";
+                    targetName = stocks.get(0).getStockCode() + " (Fallback Stock)";
                     if (dailyList != null) {
                         for (StockDailyEntity sde : dailyList) {
                             if (sde.getClose() != null && sde.getClose() > 0) {
@@ -82,48 +84,82 @@ public class StylizedFactsService {
                 }
             }
 
-            result.totalDays = prices.size();
-            int n = prices.size() - 1;
-            result.sampleSize = Math.max(0, n);
-
-            if (n < 5) {
-                // Insufficient data
-                FatTailsResult ft = new FatTailsResult();
-                ft.verdict = "Insufficient observations (" + prices.size() + " trading days, at least 6 required).";
-                ft.qqPlotPoints = Collections.emptyList();
-                ft.histogramBins = Collections.emptyList();
-                ft.normalCurve = Collections.emptyList();
-                result.fatTails = ft;
-
-                VolatilityClusteringResult vc = new VolatilityClusteringResult();
-                vc.verdict = "Insufficient observations (" + prices.size() + " trading days, at least 6 required).";
-                vc.lags = Collections.emptyList();
-                vc.rawReturnsAcf = Collections.emptyList();
-                vc.absReturnsAcf = Collections.emptyList();
-                vc.squaredReturnsAcf = Collections.emptyList();
-                result.volatilityClustering = vc;
-                return result;
-            }
-
-            // 1. Calculate log returns: R_t = ln(P_t / P_{t-1})
-            double[] returns = new double[n];
-            for (int i = 0; i < n; i++) {
-                double pPrev = prices.get(i);
-                double pCurr = prices.get(i + 1);
-                returns[i] = Math.log(pCurr / pPrev);
-            }
-
-            // 2. Fat Tails analysis
-            result.fatTails = computeFatTails(returns);
-
-            // 3. Volatility Clustering analysis
-            result.volatilityClustering = computeVolatilityClustering(returns);
-
-            return result;
+            return analyzePrices(prices, warmupDays, targetName, availableStocks, stockId);
         }
     }
 
-    private FatTailsResult computeFatTails(double[] returns) {
+    public StylizedFactsDTO analyzePrices(
+            List<Double> rawPrices,
+            int warmupDays,
+            String targetName,
+            List<StockOption> availableStocks,
+            Integer stockId) {
+
+        StylizedFactsDTO result = new StylizedFactsDTO();
+        result.stockId = (stockId != null && stockId >= 0) ? stockId : null;
+        result.availableStocks = (availableStocks != null) ? availableStocks : Collections.emptyList();
+        result.targetName = targetName;
+
+        int rawTotalDays = (rawPrices != null) ? rawPrices.size() : 0;
+        result.totalDays = rawTotalDays;
+
+        List<Double> prices = (rawPrices != null) ? rawPrices : Collections.emptyList();
+        int effectiveWarmup = 0;
+        if (warmupDays > 0 && prices.size() > warmupDays + 5) {
+            effectiveWarmup = warmupDays;
+            prices = new ArrayList<>(prices.subList(warmupDays, prices.size()));
+        }
+
+        int n = prices.size() - 1;
+        result.sampleSize = Math.max(0, n);
+
+        if (n < 5) {
+            FatTailsResult ft = new FatTailsResult();
+            ft.verdict = "Insufficient observations (" + prices.size() + " trading days, at least 6 required).";
+            ft.qqPlotPoints = Collections.emptyList();
+            ft.histogramBins = Collections.emptyList();
+            ft.normalCurve = Collections.emptyList();
+            result.fatTails = ft;
+
+            VolatilityClusteringResult vc = new VolatilityClusteringResult();
+            vc.verdict = "Insufficient observations (" + prices.size() + " trading days, at least 6 required).";
+            vc.lags = Collections.emptyList();
+            vc.rawReturnsAcf = Collections.emptyList();
+            vc.absReturnsAcf = Collections.emptyList();
+            vc.squaredReturnsAcf = Collections.emptyList();
+            result.volatilityClustering = vc;
+
+            LeverageEffectResult le = new LeverageEffectResult();
+            le.verdict = "Insufficient observations (" + prices.size() + " trading days, at least 6 required).";
+            le.decayHalfLifeDays = -1.0;
+            le.gammaPValue = 1.0;
+            le.leadLagTaus = Collections.emptyList();
+            le.leadLagCorrelations = Collections.emptyList();
+            le.normalizedLeverage = Collections.emptyList();
+            le.nicScatterPoints = Collections.emptyList();
+            le.nicNegativeFitCurve = Collections.emptyList();
+            le.nicPositiveFitCurve = Collections.emptyList();
+            le.eventHorizons = Collections.emptyList();
+            le.postDropProfile = Collections.emptyList();
+            le.postRiseProfile = Collections.emptyList();
+            result.leverageEffect = le;
+            return result;
+        }
+
+        double[] returns = new double[n];
+        for (int i = 0; i < n; i++) {
+            double pPrev = prices.get(i);
+            double pCurr = prices.get(i + 1);
+            returns[i] = Math.log(pCurr / pPrev);
+        }
+
+        result.fatTails = computeFatTails(returns, effectiveWarmup);
+        result.volatilityClustering = computeVolatilityClustering(returns, effectiveWarmup);
+        result.leverageEffect = computeLeverageEffect(returns);
+        return result;
+    }
+
+    private FatTailsResult computeFatTails(double[] returns, int dayOffset) {
         FatTailsResult res = new FatTailsResult();
         int n = returns.length;
 
@@ -259,7 +295,7 @@ public class StylizedFactsService {
         for (int i = 0; i < n; i++) {
             boolean isOut = Math.abs(returns[i] - mean) > threshold;
             if (isOut) outlierCount++;
-            timeline.add(new ReturnPoint(i + 1, returns[i], isOut));
+            timeline.add(new ReturnPoint(dayOffset + i + 1, returns[i], isOut));
         }
         res.returnsTimeline = timeline;
         res.outlierCount = outlierCount;
@@ -282,14 +318,14 @@ public class StylizedFactsService {
             double mStd = Math.sqrt(Math.max(1e-12, s2 / rollWin));
             double mSkew = (s3 / rollWin) / Math.pow(mStd, 3);
             double mKurt = (s4 / rollWin) / Math.pow(mStd, 4) - 3.0;
-            rollList.add(new RollingStatPoint(i + 1, mKurt, mSkew));
+            rollList.add(new RollingStatPoint(dayOffset + i + 1, mKurt, mSkew));
         }
         res.rollingStats = rollList;
 
         return res;
     }
 
-    private VolatilityClusteringResult computeVolatilityClustering(double[] returns) {
+    private VolatilityClusteringResult computeVolatilityClustering(double[] returns, int dayOffset) {
         VolatilityClusteringResult res = new VolatilityClusteringResult();
         int n = returns.length;
 
@@ -342,7 +378,7 @@ public class StylizedFactsService {
                 sumSq += diff * diff;
             }
             double rVol = Math.sqrt(sumSq / count);
-            volTimeline.add(new VolTimelinePoint(i + 1, absReturns[i], rVol));
+            volTimeline.add(new VolTimelinePoint(dayOffset + i + 1, absReturns[i], rVol));
         }
         res.volatilityTimeline = volTimeline;
 
@@ -457,6 +493,387 @@ public class StylizedFactsService {
         }
 
         return res;
+    }
+
+    private LeverageEffectResult computeLeverageEffect(double[] returns) {
+        LeverageEffectResult res = new LeverageEffectResult();
+        int n = returns.length;
+
+        double sumR = 0.0;
+        double sumAbs = 0.0;
+        double[] absReturns = new double[n];
+        for (int i = 0; i < n; i++) {
+            sumR += returns[i];
+            absReturns[i] = Math.abs(returns[i]);
+            sumAbs += absReturns[i];
+        }
+        double meanR = sumR / n;
+        double meanAbs = sumAbs / n;
+
+        double sumSqR = 0.0;
+        double sumSqAbs = 0.0;
+        double[] centeredR = new double[n];
+        for (int i = 0; i < n; i++) {
+            centeredR[i] = returns[i] - meanR;
+            sumSqR += centeredR[i] * centeredR[i];
+            double dAbs = absReturns[i] - meanAbs;
+            sumSqAbs += dAbs * dAbs;
+        }
+        double varR = Math.max(1e-14, sumSqR / n);
+        double stdR = Math.sqrt(varR);
+        double stdAbs = Math.sqrt(Math.max(1e-14, sumSqAbs / n));
+
+        res.upperConfidenceBand = 1.96 / Math.sqrt(n);
+        res.lowerConfidenceBand = -1.96 / Math.sqrt(n);
+
+        // 1. Lead-Lag Cross-Correlation L(tau) and Bouchaud Normalized Leverage for tau in [-10, 20]
+        int minTau = -Math.min(10, Math.max(2, n / 8));
+        int maxTau = Math.min(20, Math.max(4, n / 4));
+        List<Integer> taus = new ArrayList<>();
+        List<Double> leadLagCorrs = new ArrayList<>();
+        List<Double> normLeverage = new ArrayList<>();
+
+        double lag1Corr = 0.0;
+        double minFwdCorr = Double.POSITIVE_INFINITY;
+        int minFwdLag = 1;
+        double denomNorm = varR * varR;
+
+        for (int tau = minTau; tau <= maxTau; tau++) {
+            int startT = Math.max(0, -tau);
+            int endT = Math.min(n - 1, n - 1 - tau);
+            int count = endT - startT + 1;
+            double corr = 0.0;
+            double bouchaud = 0.0;
+
+            if (count > 2) {
+                double covSum = 0.0;
+                double bouchaudSum = 0.0;
+                for (int t = startT; t <= endT; t++) {
+                    int idxLead = t + tau;
+                    covSum += centeredR[t] * (absReturns[idxLead] - meanAbs);
+                    bouchaudSum += centeredR[t] * (centeredR[idxLead] * centeredR[idxLead]);
+                }
+                corr = (covSum / count) / (stdR * stdAbs);
+                bouchaud = (bouchaudSum / count) / Math.max(1e-18, denomNorm);
+            }
+
+            taus.add(tau);
+            leadLagCorrs.add(corr);
+            normLeverage.add(bouchaud);
+
+            if (tau == 1) {
+                lag1Corr = corr;
+            }
+            if (tau >= 1 && tau <= Math.min(15, maxTau) && corr < minFwdCorr) {
+                minFwdCorr = corr;
+                minFwdLag = tau;
+            }
+        }
+
+        if (Double.isInfinite(minFwdCorr)) {
+            minFwdCorr = 0.0;
+        }
+        res.lag1Correlation = lag1Corr;
+        res.minForwardCorrelation = minFwdCorr;
+        res.minForwardLag = minFwdLag;
+        res.leadLagTaus = taus;
+        res.leadLagCorrelations = leadLagCorrs;
+        res.normalizedLeverage = normLeverage;
+
+        // Estimate Decay Half-Life from peak negative forward lag (tau >= 1)
+        double halfLife = -1.0;
+        if (minFwdCorr < -1e-4) {
+            double targetCorr = 0.5 * minFwdCorr;
+            int peakIdx = taus.indexOf(minFwdLag);
+            for (int idx = peakIdx + 1; idx < taus.size(); idx++) {
+                double prevVal = leadLagCorrs.get(idx - 1);
+                double currVal = leadLagCorrs.get(idx);
+                if (currVal >= targetCorr) {
+                    double frac = (currVal != prevVal) ? (targetCorr - prevVal) / (currVal - prevVal) : 0.0;
+                    frac = Math.max(0.0, Math.min(1.0, frac));
+                    halfLife = (taus.get(idx - 1) - minFwdLag) + frac;
+                    break;
+                }
+            }
+            if (halfLife < 0) {
+                halfLife = (double) (maxTau - minFwdLag);
+            }
+        }
+        res.decayHalfLifeDays = halfLife;
+
+        // 2. Asymmetric GJR-style Linear Projection: e_t^2 = omega + alpha*e_{t-1}^2 + gamma*e_{t-1}^2*I(R_{t-1}<0) + beta*e_{t-2}^2
+        double gamma = 0.0;
+        double gammaTStat = 0.0;
+        double gammaPValue = 1.0;
+
+        int regObs = n - 2;
+        if (regObs > 8) {
+            double[][] x = new double[regObs][4];
+            double[] y = new double[regObs];
+            for (int i = 0; i < regObs; i++) {
+                int t = i + 2;
+                double ePrev1Sq = centeredR[t - 1] * centeredR[t - 1];
+                double ePrev2Sq = centeredR[t - 2] * centeredR[t - 2];
+                double negInd = (returns[t - 1] < 0.0) ? 1.0 : 0.0;
+
+                y[i] = centeredR[t] * centeredR[t];
+                x[i][0] = 1.0;
+                x[i][1] = ePrev1Sq;
+                x[i][2] = ePrev1Sq * negInd;
+                x[i][3] = ePrev2Sq;
+            }
+
+            OlsInference ols = solveOlsWithCovariance(x, y);
+            if (ols != null && ols.xtxInverse != null) {
+                gamma = ols.beta[2];
+                double seGamma = Math.sqrt(Math.max(1e-24, ols.residualVariance * ols.xtxInverse[2][2]));
+                gammaTStat = gamma / seGamma;
+                gammaPValue = 1.0 - normalCdf(gammaTStat); // one-sided test H1: gamma > 0
+            }
+        }
+        res.asymmetricGamma = gamma;
+        res.gammaTStat = gammaTStat;
+        res.gammaPValue = gammaPValue;
+
+        // 3. Conditional Volatility Asymmetry Ratio (V_down / V_up after +/-1.5 sigma shocks) & Horizon Profile j=1..10
+        int eventHorizon = Math.min(10, Math.max(5, n / 10));
+        int ratioHorizon = Math.min(5, eventHorizon);
+        double dropThreshold = meanR - 1.5 * stdR;
+        double riseThreshold = meanR + 1.5 * stdR;
+
+        double dropVolSum = 0.0;
+        int dropCount = 0;
+        double riseVolSum = 0.0;
+        int riseCount = 0;
+
+        double[] dropProfileSum = new double[eventHorizon];
+        int[] dropProfileCnt = new int[eventHorizon];
+        double[] riseProfileSum = new double[eventHorizon];
+        int[] riseProfileCnt = new int[eventHorizon];
+
+        for (int t = 0; t < n - 1; t++) {
+            boolean isDrop = returns[t] < dropThreshold;
+            boolean isRise = returns[t] > riseThreshold;
+            if (!isDrop && !isRise) continue;
+
+            if (isDrop) {
+                if (t + ratioHorizon < n) {
+                    double kAvg = 0.0;
+                    for (int j = 1; j <= ratioHorizon; j++) kAvg += absReturns[t + j];
+                    dropVolSum += (kAvg / ratioHorizon);
+                    dropCount++;
+                }
+                for (int j = 1; j <= eventHorizon && t + j < n; j++) {
+                    dropProfileSum[j - 1] += absReturns[t + j];
+                    dropProfileCnt[j - 1]++;
+                }
+            } else {
+                if (t + ratioHorizon < n) {
+                    double kAvg = 0.0;
+                    for (int j = 1; j <= ratioHorizon; j++) kAvg += absReturns[t + j];
+                    riseVolSum += (kAvg / ratioHorizon);
+                    riseCount++;
+                }
+                for (int j = 1; j <= eventHorizon && t + j < n; j++) {
+                    riseProfileSum[j - 1] += absReturns[t + j];
+                    riseProfileCnt[j - 1]++;
+                }
+            }
+        }
+
+        double postDropVol = (dropCount > 0) ? (dropVolSum / dropCount) : 0.0;
+        double postRiseVol = (riseCount > 0) ? (riseVolSum / riseCount) : 0.0;
+        double asymRatio = (postDropVol > 0 && postRiseVol > 1e-12) ? (postDropVol / postRiseVol) : 0.0;
+
+        res.downEventCount = dropCount;
+        res.upEventCount = riseCount;
+        res.postDropVol = postDropVol;
+        res.postRiseVol = postRiseVol;
+        res.volatilityAsymmetryRatio = asymRatio;
+
+        List<Integer> horizons = new ArrayList<>();
+        List<Double> dropProfile = new ArrayList<>();
+        List<Double> riseProfile = new ArrayList<>();
+        for (int j = 1; j <= eventHorizon; j++) {
+            horizons.add(j);
+            dropProfile.add(dropProfileCnt[j - 1] > 0 ? dropProfileSum[j - 1] / dropProfileCnt[j - 1] : 0.0);
+            riseProfile.add(riseProfileCnt[j - 1] > 0 ? riseProfileSum[j - 1] / riseProfileCnt[j - 1] : 0.0);
+        }
+        res.eventHorizons = horizons;
+        res.postDropProfile = dropProfile;
+        res.postRiseProfile = riseProfile;
+
+        // 4. News Impact Curve (NIC): scatter [z_{t-1}, |R_t|] & piecewise OLS quadratic fit curves
+        List<Double[]> nicScatter = new ArrayList<>();
+        List<Double> negZ = new ArrayList<>();
+        List<Double> negY = new ArrayList<>();
+        List<Double> posZ = new ArrayList<>();
+        List<Double> posY = new ArrayList<>();
+        double minZ = -3.0;
+        double maxZ = 3.0;
+
+        for (int t = 1; t < n; t++) {
+            double z = Math.max(-5.0, Math.min(5.0, centeredR[t - 1] / stdR));
+            double yVal = absReturns[t];
+            nicScatter.add(new Double[]{z, yVal});
+            minZ = Math.min(minZ, z);
+            maxZ = Math.max(maxZ, z);
+            if (z < 0.0) {
+                negZ.add(z);
+                negY.add(yVal);
+            } else {
+                posZ.add(z);
+                posY.add(yVal);
+            }
+        }
+        res.nicScatterPoints = nicScatter;
+        res.nicNegativeFitCurve = fitSideNicCurve(negZ, negY, Math.max(-4.5, minZ), 0.0);
+        res.nicPositiveFitCurve = fitSideNicCurve(posZ, posY, 0.0, Math.min(4.5, maxZ));
+
+        // 5. Verdict
+        boolean hasSignificantNegCorr = (lag1Corr < res.lowerConfidenceBand || minFwdCorr < res.lowerConfidenceBand);
+        boolean hasSignificantGamma = (gamma > 0.0 && gammaPValue < 0.05);
+        boolean hasRatioAsymmetry = (asymRatio > 1.2 && dropCount >= 3 && riseCount >= 3);
+
+        res.hasLeverageEffect = (hasSignificantNegCorr && (hasSignificantGamma || hasRatioAsymmetry))
+                || (hasSignificantGamma && lag1Corr < 0.0);
+
+        if (res.hasLeverageEffect) {
+            res.verdict = String.format(Locale.US,
+                    "Stylized Fact Confirmed: Significant leverage effect detected (L(1) = %.4f, GJR gamma = %.4f [p = %.4e], Drop/Rise Vol Ratio = %.2fx).",
+                    lag1Corr, gamma, gammaPValue, asymRatio);
+        } else if (lag1Corr < 0.0 || asymRatio > 1.05 || (gamma > 0.0 && gammaPValue < 0.15)) {
+            res.verdict = String.format(Locale.US,
+                    "Weak asymmetry signal (L(1) = %.4f, GJR gamma = %.4f [p = %.4f], Drop/Rise Vol Ratio = %.2fx), below full statistical confirmation thresholds.",
+                    lag1Corr, gamma, gammaPValue, asymRatio);
+        } else {
+            res.verdict = String.format(Locale.US,
+                    "No leverage effect detected (L(1) = %.4f, GJR gamma = %.4f [p = %.4f], Drop/Rise Vol Ratio = %.2fx). Post-shock volatility response is symmetric.",
+                    lag1Corr, gamma, gammaPValue, asymRatio);
+        }
+
+        return res;
+    }
+
+    private List<Double[]> fitSideNicCurve(List<Double> zList, List<Double> yList, double rangeStart, double rangeEnd) {
+        if (zList.size() < 6 || rangeEnd <= rangeStart) {
+            return Collections.emptyList();
+        }
+        int m = zList.size();
+        double[][] x = new double[m][3];
+        double[] y = new double[m];
+        for (int i = 0; i < m; i++) {
+            double z = zList.get(i);
+            x[i][0] = 1.0;
+            x[i][1] = z;
+            x[i][2] = z * z;
+            y[i] = yList.get(i);
+        }
+        double[] beta = solveOls(x, y);
+        if (beta == null) {
+            return Collections.emptyList();
+        }
+        List<Double[]> curve = new ArrayList<>();
+        int steps = 25;
+        for (int i = 0; i <= steps; i++) {
+            double z = rangeStart + (rangeEnd - rangeStart) * ((double) i / steps);
+            double fitted = Math.max(0.0, beta[0] + beta[1] * z + beta[2] * z * z);
+            curve.add(new Double[]{z, fitted});
+        }
+        return curve;
+    }
+
+    private static class OlsInference {
+        final double[] beta;
+        final double[][] xtxInverse;
+        final double residualVariance;
+
+        OlsInference(double[] beta, double[][] xtxInverse, double residualVariance) {
+            this.beta = beta;
+            this.xtxInverse = xtxInverse;
+            this.residualVariance = residualVariance;
+        }
+    }
+
+    private OlsInference solveOlsWithCovariance(double[][] x, double[] y) {
+        int m = x.length;
+        int p = x[0].length;
+        if (m <= p) return null;
+
+        double[][] xtx = new double[p][p];
+        double[] xty = new double[p];
+        for (int i = 0; i < m; i++) {
+            for (int j = 0; j < p; j++) {
+                xty[j] += x[i][j] * y[i];
+                for (int k = 0; k < p; k++) {
+                    xtx[j][k] += x[i][j] * x[i][k];
+                }
+            }
+        }
+
+        double[][] inv = invertSymmetricMatrix(xtx);
+        if (inv == null) return null;
+
+        double[] beta = new double[p];
+        for (int i = 0; i < p; i++) {
+            double s = 0.0;
+            for (int j = 0; j < p; j++) {
+                s += inv[i][j] * xty[j];
+            }
+            beta[i] = s;
+        }
+
+        double rss = 0.0;
+        for (int i = 0; i < m; i++) {
+            double yHat = 0.0;
+            for (int j = 0; j < p; j++) {
+                yHat += x[i][j] * beta[j];
+            }
+            double resid = y[i] - yHat;
+            rss += resid * resid;
+        }
+        double resVar = rss / (m - p);
+        return new OlsInference(beta, inv, resVar);
+    }
+
+    private double[][] invertSymmetricMatrix(double[][] matrix) {
+        int n = matrix.length;
+        double[][] aug = new double[n][2 * n];
+        for (int i = 0; i < n; i++) {
+            System.arraycopy(matrix[i], 0, aug[i], 0, n);
+            aug[i][n + i] = 1.0;
+        }
+        for (int i = 0; i < n; i++) {
+            int maxRow = i;
+            for (int r = i + 1; r < n; r++) {
+                if (Math.abs(aug[r][i]) > Math.abs(aug[maxRow][i])) {
+                    maxRow = r;
+                }
+            }
+            double[] tmp = aug[i];
+            aug[i] = aug[maxRow];
+            aug[maxRow] = tmp;
+
+            double pivot = aug[i][i];
+            if (Math.abs(pivot) < 1e-18) {
+                return null;
+            }
+            for (int j = 0; j < 2 * n; j++) {
+                aug[i][j] /= pivot;
+            }
+            for (int r = 0; r < n; r++) {
+                if (r == i) continue;
+                double factor = aug[r][i];
+                for (int j = 0; j < 2 * n; j++) {
+                    aug[r][j] -= factor * aug[i][j];
+                }
+            }
+        }
+        double[][] inv = new double[n][n];
+        for (int i = 0; i < n; i++) {
+            System.arraycopy(aug[i], n, inv[i], 0, n);
+        }
+        return inv;
     }
 
     public static double normalCdf(double z) {

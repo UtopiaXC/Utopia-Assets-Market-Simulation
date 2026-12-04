@@ -55,7 +55,7 @@ const columns = [
     render: (row: any) => row.close?.toFixed(2) || '-'
   },
   { 
-    title: 'PE (TTM)', 
+    title: 'PE TTM', 
     key: 'peTtm', 
     width: 100,
     sorter: (a: any, b: any) => (a.peTtm || 0) - (b.peTtm || 0),

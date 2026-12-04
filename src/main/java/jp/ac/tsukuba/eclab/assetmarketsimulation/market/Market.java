@@ -5,12 +5,11 @@ import sim.engine.Steppable;
 import sim.util.Bag;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Comparator;
-import java.util.Iterator;
 
 import jp.ac.tsukuba.eclab.assetmarketsimulation.Config;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.StockMarketSim;
@@ -27,27 +26,32 @@ public class Market implements Steppable {
         double quantity;
         double price; // Limit Price
         long timestamp;
+        final long sequenceId;
 
-        Order(BaseTrader trader, Stock stock, double quantity, double price, long timestamp) {
+        Order(BaseTrader trader, Stock stock, double quantity, double price, long timestamp, long sequenceId) {
             this.trader = trader;
             this.stock = stock;
             this.quantity = quantity;
             this.price = price;
             this.timestamp = timestamp;
+            this.sequenceId = sequenceId;
         }
     }
 
     private class OrderBook {
         PriorityQueue<Order> buyOrders = new PriorityQueue<>(
                 Comparator.comparingDouble((Order o) -> o.price).reversed()
-                        .thenComparingLong(o -> o.timestamp));
+                        .thenComparingLong(o -> o.timestamp)
+                        .thenComparingLong(o -> o.sequenceId));
         PriorityQueue<Order> sellOrders = new PriorityQueue<>(
                 Comparator.comparingDouble((Order o) -> o.price)
-                        .thenComparingLong(o -> o.timestamp));
+                        .thenComparingLong(o -> o.timestamp)
+                        .thenComparingLong(o -> o.sequenceId));
     }
 
     private Map<Stock, OrderBook> allOrderBooks;
     private Map<Stock, ArrayList<Double>> priceHistories;
+    private long nextOrderSequence = 0L;
 
     // 市场指数历史，用于计算 FOMO 和趋势
     private ArrayList<Double> marketIndexHistory = new ArrayList<>();
@@ -83,6 +87,10 @@ public class Market implements Steppable {
     // 熔断状态
     private boolean circuitBreakerTriggered = false;
 
+    // 聚簇公共信息流状态
+    private double newsVolatilityState = 1.0;
+    private double dailyPublicNewsSignal = 0.0;
+
     // 订单有效期 (3 天)
     private final long ORDER_EXPIRY_STEPS;
 
@@ -91,8 +99,8 @@ public class Market implements Steppable {
     }
 
     public Market(int stepsPerDay) {
-        this.allOrderBooks = new HashMap<>();
-        this.priceHistories = new HashMap<>();
+        this.allOrderBooks = new LinkedHashMap<>();
+        this.priceHistories = new LinkedHashMap<>();
         this.marketIndexHistory = new ArrayList<>();
         this.policySlot = new PolicySlot();
 
@@ -115,6 +123,7 @@ public class Market implements Steppable {
 
     public void setup(StockMarketSim model) {
         this.model = model;
+        this.nextOrderSequence = 0L;
         Bag stocks = model.stocks;
         double totalCap = 0;
         double totalMarketCap = 0;
@@ -153,6 +162,10 @@ public class Market implements Steppable {
         return (stepInDay < LUNCH_BREAK_START) || (stepInDay >= LUNCH_BREAK_END);
     }
 
+    public double getDailyPublicNewsSignal() {
+        return dailyPublicNewsSignal;
+    }
+
     public boolean isCircuitBreakerTriggered() {
         return circuitBreakerTriggered;
     }
@@ -174,57 +187,76 @@ public class Market implements Steppable {
                     String.format("%.2f%%", dayReturn * 100) +
                     " (threshold: ±" + String.format("%.2f%%", threshold * 100) + ")");
 
-            // 记录事件
+            // 记录结构化熔断事件
             SimulationDataLogger logger = model.dbLogger;
             if (logger != null) {
-                logger.logEvent("CIRCUIT_BREAKER", getCurrentDay(),
+                int currentDay = getCurrentDay();
+                Map<String, Object> params = new java.util.LinkedHashMap<>();
+                params.put("eventCategory", "CIRCUIT_BREAKER");
+                params.put("subtype", "CIRCUIT_BREAKER");
+                params.put("dayReturn", dayReturn);
+                params.put("threshold", threshold);
+                params.put("executed", true);
+                params.put("status", "EXECUTED");
+                logger.logEvent(
+                        "SYSTEM_CIRCUIT_BREAKER_D" + currentDay,
+                        "CIRCUIT_BREAKER",
+                        currentDay,
+                        "SYSTEM",
+                        params,
                         String.format("Index change %.2f%% exceeded threshold ±%.2f%%",
-                                dayReturn * 100, threshold * 100));
+                                dayReturn * 100, threshold * 100)
+                );
             }
         }
     }
 
-    public synchronized void submitBuyOrder(BaseTrader trader, Stock stock, double quantity, double price) {
-        if (!isTradingHours()) return;
+    public synchronized boolean submitBuyOrder(BaseTrader trader, Stock stock, double quantity, double price) {
+        if (!isTradingHours()) return false;
         if (price > stock.limitUp || price < stock.limitDown) {
-            return;
+            return false;
         }
         OrderBook ob = allOrderBooks.get(stock);
         if (ob != null) {
-            ob.buyOrders.add(new Order(trader, stock, quantity, price, currentStep));
+            ob.buyOrders.add(new Order(trader, stock, quantity, price, currentStep, ++nextOrderSequence));
+            return true;
         }
+        return false;
     }
 
-    public synchronized void submitSellOrder(BaseTrader trader, Stock stock, double quantity, double price) {
-        if (!isTradingHours()) return;
+    public synchronized boolean submitSellOrder(BaseTrader trader, Stock stock, double quantity, double price) {
+        if (!isTradingHours()) return false;
         if (price > stock.limitUp || price < stock.limitDown) {
-            return;
+            return false;
         }
         OrderBook ob = allOrderBooks.get(stock);
         if (ob != null) {
-            ob.sellOrders.add(new Order(trader, stock, quantity, price, currentStep));
+            ob.sellOrders.add(new Order(trader, stock, quantity, price, currentStep, ++nextOrderSequence));
+            return true;
         }
+        return false;
     }
 
-    private void pruneExpiredOrders() {
-        if (ORDER_EXPIRY_STEPS <= 0) return;
-
+    public synchronized void cancelTraderOrders(BaseTrader trader) {
+        if (trader == null) return;
         for (OrderBook ob : allOrderBooks.values()) {
-            Iterator<Order> buyIter = ob.buyOrders.iterator();
-            while (buyIter.hasNext()) {
-                Order order = buyIter.next();
-                if ((currentStep - order.timestamp) > ORDER_EXPIRY_STEPS) {
-                    order.trader.portfolio.releaseReservedCash(order.quantity * order.price);
-                    buyIter.remove();
+            ob.buyOrders.removeIf(order -> order.trader == trader);
+            ob.sellOrders.removeIf(order -> order.trader == trader);
+        }
+    }
+
+    /**
+     * 当日有效委托（Day Order）：收盘清理所有未成交买单与卖单，并解冻对应冻结资金
+     */
+    public synchronized void cancelAllUnfilledOrders() {
+        for (OrderBook ob : allOrderBooks.values()) {
+            for (Order buyOrder : ob.buyOrders) {
+                if (buyOrder.trader != null && buyOrder.trader.isActive() && buyOrder.quantity > 0) {
+                    buyOrder.trader.portfolio.releaseReservedCash(buyOrder.quantity * buyOrder.price);
                 }
             }
-            Iterator<Order> sellIter = ob.sellOrders.iterator();
-            while (sellIter.hasNext()) {
-                Order order = sellIter.next();
-                if ((currentStep - order.timestamp) > ORDER_EXPIRY_STEPS) {
-                    sellIter.remove();
-                }
-            }
+            ob.buyOrders.clear();
+            ob.sellOrders.clear();
         }
     }
 
@@ -251,7 +283,22 @@ public class Market implements Steppable {
                 s.resetDailyOHLC();
             }
 
-            pruneExpiredOrders();
+            cancelAllUnfilledOrders();
+
+            if (model != null && model.random != null) {
+                double rawNews;
+                if (model.random.nextDouble() < 0.018) {
+                    // Rare macro headline / regime jump (8.5% - 12.5%) + multi-day turbulent aftershock regime
+                    newsVolatilityState = 5.0 + model.random.nextDouble() * 2.0;
+                    double sign = model.random.nextBoolean() ? 1.0 : -1.0;
+                    rawNews = sign * (0.085 + model.random.nextDouble() * 0.040);
+                } else {
+                    newsVolatilityState = 1.0 + 0.84 * (newsVolatilityState - 1.0);
+                    double scale = (newsVolatilityState > 1.35) ? (0.011 * newsVolatilityState) : 0.0015;
+                    rawNews = model.random.nextGaussian() * scale;
+                }
+                dailyPublicNewsSignal = Math.max(-0.13, Math.min(0.13, rawNews));
+            }
         }
 
         int disclosureDays = policySlot.getEarningsDisclosurePeriodDays();
@@ -262,129 +309,144 @@ public class Market implements Steppable {
             }
         }
 
-        if (!isTradingHours()) {
-            return;
-        }
+        if (isTradingHours()) {
+            double currentTotalLiquidMarketCap = 0;
+            double currentTotalMarketCap = 0;
 
-        double currentTotalLiquidMarketCap = 0;
-        double currentTotalMarketCap = 0;
+            for (Map.Entry<Stock, OrderBook> entry : allOrderBooks.entrySet()) {
+                Stock stock = entry.getKey();
+                OrderBook ob = entry.getValue();
 
-        for (Map.Entry<Stock, OrderBook> entry : allOrderBooks.entrySet()) {
-            Stock stock = entry.getKey();
-            OrderBook ob = entry.getValue();
+                while (true) {
+                    Order bestBuy = ob.buyOrders.peek();
+                    Order bestSell = ob.sellOrders.peek();
+                    if (bestBuy == null || bestSell == null) break;
 
-            while (true) {
-                Order bestBuy = ob.buyOrders.peek();
-                Order bestSell = ob.sellOrders.peek();
-                if (bestBuy == null || bestSell == null) break;
-
-                if (bestBuy.price >= bestSell.price) {
-                    double tradePrice = (bestBuy.timestamp < bestSell.timestamp) ? bestBuy.price : bestSell.price;
-
-                    if (tradePrice > stock.limitUp) tradePrice = stock.limitUp;
-                    if (tradePrice < stock.limitDown) tradePrice = stock.limitDown;
-
-                    double tradeQuantity = Math.min(bestBuy.quantity, bestSell.quantity);
-
-                    double sellerAvailable = bestSell.trader.portfolio.getAvailableQuantity(stock);
-                    if (sellerAvailable < tradeQuantity - 0.000001) {
+                    if (!bestBuy.trader.isActive()) {
+                        ob.buyOrders.poll();
+                        continue;
+                    }
+                    if (!bestSell.trader.isActive()) {
                         ob.sellOrders.poll();
                         continue;
                     }
 
-                    double costBasis = bestSell.trader.portfolio.reducePositionWithCost(stock, tradeQuantity, tradePrice);
-                    boolean sellSuccess = (costBasis >= 0);
+                    if (bestBuy.price >= bestSell.price) {
+                        double tradePrice = (bestBuy.timestamp < bestSell.timestamp) ? bestBuy.price : bestSell.price;
 
-                    if (sellSuccess) {
-                        boolean buySuccess = bestBuy.trader.portfolio.addPosition(
-                                stock, tradeQuantity, tradePrice, bestBuy.price);
+                        if (tradePrice > stock.limitUp) tradePrice = stock.limitUp;
+                        if (tradePrice < stock.limitDown) tradePrice = stock.limitDown;
 
-                        if (!buySuccess) {
-                            System.err.println("CRITICAL: Buy execution failed.");
-                            bestSell.trader.portfolio.cash -= (tradeQuantity * tradePrice);
-                            if (bestSell.trader.portfolio.cash < 0)
-                                bestSell.trader.portfolio.cash = 0;
-                            ob.buyOrders.poll();
+                        double tradeQuantity = Math.min(bestBuy.quantity, bestSell.quantity);
+
+                        double sellerAvailable = bestSell.trader.portfolio.getAvailableQuantity(stock);
+                        if (sellerAvailable < tradeQuantity - 0.000001) {
+                            ob.sellOrders.poll();
                             continue;
                         }
 
-                        // 1. 印花税 (Stamp Duty): 扣除卖方成交额的 stampDutyRate，闭环归集到 socialWealthPool
-                        double stampDutyRate = policySlot.getStampDutyRate();
-                        if (stampDutyRate > 0) {
-                            double stampTax = tradeQuantity * tradePrice * stampDutyRate;
-                            bestSell.trader.portfolio.cash -= stampTax;
-                            if (bestSell.trader.portfolio.cash < 0) bestSell.trader.portfolio.cash = 0;
-                            if (model != null) model.socialWealthPool += stampTax;
+                        double costBasis = bestSell.trader.portfolio.reducePositionWithCost(stock, tradeQuantity, tradePrice);
+                        boolean sellSuccess = (costBasis >= 0);
+
+                        if (sellSuccess) {
+                            boolean buySuccess = bestBuy.trader.portfolio.addPosition(
+                                    stock, tradeQuantity, tradePrice, bestBuy.price);
+
+                            if (!buySuccess) {
+                                System.err.println("CRITICAL: Buy execution failed.");
+                                bestSell.trader.portfolio.cash -= (tradeQuantity * tradePrice);
+                                if (bestSell.trader.portfolio.cash < 0)
+                                    bestSell.trader.portfolio.cash = 0;
+                                ob.buyOrders.poll();
+                                continue;
+                            }
+
+                            // 1. 印花税 (Stamp Duty): 扣除卖方成交额的 stampDutyRate，闭环归集到 socialWealthPool
+                            double stampDutyRate = policySlot.getStampDutyRate();
+                            if (stampDutyRate > 0) {
+                                double stampTax = tradeQuantity * tradePrice * stampDutyRate;
+                                bestSell.trader.portfolio.cash -= stampTax;
+                                if (bestSell.trader.portfolio.cash < 0) bestSell.trader.portfolio.cash = 0;
+                                if (model != null) model.socialWealthPool += stampTax;
+                            }
+
+                            // 2. 资本利得税 (Capital Gains Tax): 对卖方盈利部分征收，闭环归集到 socialWealthPool
+                            double cgtRate = policySlot.getCapitalGainsTaxRate();
+                            if (cgtRate > 0 && tradePrice > costBasis) {
+                                double gain = (tradePrice - costBasis) * tradeQuantity;
+                                double cgtTax = gain * cgtRate;
+                                bestSell.trader.portfolio.cash -= cgtTax;
+                                if (bestSell.trader.portfolio.cash < 0) bestSell.trader.portfolio.cash = 0;
+                                if (model != null) model.socialWealthPool += cgtTax;
+                            }
+                        } else {
+                            ob.sellOrders.poll();
+                            continue;
                         }
 
-                        // 2. 资本利得税 (Capital Gains Tax): 对卖方盈利部分征收，闭环归集到 socialWealthPool
-                        double cgtRate = policySlot.getCapitalGainsTaxRate();
-                        if (cgtRate > 0 && tradePrice > costBasis) {
-                            double gain = (tradePrice - costBasis) * tradeQuantity;
-                            double cgtTax = gain * cgtRate;
-                            bestSell.trader.portfolio.cash -= cgtTax;
-                            if (bestSell.trader.portfolio.cash < 0) bestSell.trader.portfolio.cash = 0;
-                            if (model != null) model.socialWealthPool += cgtTax;
+                        stock.currentPrice = tradePrice;
+                        stock.high = Math.max(stock.high, tradePrice);
+                        stock.low = Math.min(stock.low, tradePrice);
+
+                        bestBuy.quantity -= tradeQuantity;
+                        bestSell.quantity -= tradeQuantity;
+
+                        if (bestBuy.quantity < 0.001) ob.buyOrders.poll();
+                        if (bestSell.quantity < 0.001) ob.sellOrders.poll();
+
+                        // 仅在订单实际成交后更新买卖双方对该股的冷却期（未成交撤单不限制频次）
+                        int tradeDay = getCurrentDay();
+                        bestBuy.trader.recordStockTrade(stock, tradeDay, model);
+                        bestSell.trader.recordStockTrade(stock, tradeDay, model);
+
+                        // Log trade record
+                        SimulationDataLogger logger = model.dbLogger;
+                        if (logger != null) {
+                            int stockIdx = -1;
+                            for (int si = 0; si < model.stocks.size(); si++) {
+                                if (model.stocks.get(si) == stock) { stockIdx = si; break; }
+                            }
+                            logger.logTrade(getCurrentDay(), stockIdx,
+                                    bestBuy.trader.traderId, bestSell.trader.traderId,
+                                    tradePrice, tradeQuantity, bestBuy.trader.getLastInfluenceJson());
                         }
+
                     } else {
-                        ob.sellOrders.poll();
-                        continue;
+                        break;
                     }
-
-                    stock.currentPrice = tradePrice;
-                    stock.high = Math.max(stock.high, tradePrice);
-                    stock.low = Math.min(stock.low, tradePrice);
-
-                    bestBuy.quantity -= tradeQuantity;
-                    bestSell.quantity -= tradeQuantity;
-
-                    if (bestBuy.quantity < 0.001) ob.buyOrders.poll();
-                    if (bestSell.quantity < 0.001) ob.sellOrders.poll();
-
-                    // Log trade record
-                    SimulationDataLogger logger = model.dbLogger;
-                    if (logger != null) {
-                        int stockIdx = -1;
-                        for (int si = 0; si < model.stocks.size(); si++) {
-                            if (model.stocks.get(si) == stock) { stockIdx = si; break; }
-                        }
-                        logger.logTrade(getCurrentDay(), stockIdx,
-                                bestBuy.trader.traderId, bestSell.trader.traderId,
-                                tradePrice, tradeQuantity, bestBuy.trader.getLastInfluenceJson());
-                    }
-
-                } else {
-                    break;
                 }
+
+                stock.updateDerivedData();
+                currentTotalLiquidMarketCap += stock.liquidMarketCap;
+                currentTotalMarketCap += stock.totalMarketCap;
             }
 
-            stock.updateDerivedData();
-            currentTotalLiquidMarketCap += stock.liquidMarketCap;
-            currentTotalMarketCap += stock.totalMarketCap;
-        }
+            this.totalVolumeThisDay = 0;
+            this.totalTurnoverThisDay = 0;
+            for (int i = 0; i < stocksBag.size(); i++) {
+                Stock stock = (Stock) stocksBag.get(i);
+                this.totalVolumeThisDay += stock.volumeThisDay;
+                this.totalTurnoverThisDay += stock.turnoverThisDay;
+            }
+            this.marketIndex = (currentTotalLiquidMarketCap / this.initialTotalLiquidMarketCap) * INDEX_BASE;
+            this.indexHigh = Math.max(this.indexHigh, this.marketIndex);
+            this.indexLow = Math.min(this.indexLow, this.marketIndex);
+            this.marketTotalMarketCap = currentTotalMarketCap;
+            if (this.indexOpen > 0) {
+                this.marketAmplitude = (this.indexHigh - this.indexLow) / this.indexOpen;
+            }
+            if (this.marketTotalMarketCap > 0) {
+                this.marketTurnoverRate = this.totalTurnoverThisDay / this.marketTotalMarketCap;
+            }
 
-        this.totalVolumeThisDay = 0;
-        this.totalTurnoverThisDay = 0;
-        for (int i = 0; i < stocksBag.size(); i++) {
-            Stock stock = (Stock) stocksBag.get(i);
-            this.totalVolumeThisDay += stock.volumeThisDay;
-            this.totalTurnoverThisDay += stock.turnoverThisDay;
+            // 检查熔断
+            checkCircuitBreaker();
         }
-        this.marketIndex = (currentTotalLiquidMarketCap / this.initialTotalLiquidMarketCap) * INDEX_BASE;
-        this.indexHigh = Math.max(this.indexHigh, this.marketIndex);
-        this.indexLow = Math.min(this.indexLow, this.marketIndex);
-        this.marketTotalMarketCap = currentTotalMarketCap;
-        if (this.indexOpen > 0) {
-            this.marketAmplitude = (this.indexHigh - this.indexLow) / this.indexOpen;
-        }
-        if (this.marketTotalMarketCap > 0) {
-            this.marketTurnoverRate = this.totalTurnoverThisDay / this.marketTotalMarketCap;
-        }
-
-        // 检查熔断
-        checkCircuitBreaker();
 
         if (currentStep % STEPS_PER_DAY == STEPS_PER_DAY - 1) {
+            // 收盘自动撤销当日所有未成交订单并释放冻结资金
+            cancelAllUnfilledOrders();
+
             // 记录指数历史
             this.marketIndexHistory.add(this.marketIndex);
 

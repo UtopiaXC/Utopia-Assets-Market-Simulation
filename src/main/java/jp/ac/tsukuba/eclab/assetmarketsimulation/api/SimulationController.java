@@ -1,7 +1,14 @@
 package jp.ac.tsukuba.eclab.assetmarketsimulation.api;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.entity.EventLogEntity;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.entity.SimulationMeta;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.mapper.EventLogMapper;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.mapper.SimulationMetaMapper;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.service.DatabaseService;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.service.DatabaseService.SimulationFile;
+import org.apache.ibatis.session.SqlSession;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -9,8 +16,7 @@ import org.springframework.web.bind.annotation.*;
 import java.io.File;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * REST API for simulation management
@@ -21,6 +27,8 @@ public class SimulationController {
 
     @Autowired
     private DatabaseService databaseService;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
      * List all available simulation result files
@@ -33,7 +41,7 @@ public class SimulationController {
     }
 
     /**
-     * Get simulation metadata
+     * Get simulation metadata, saved run configuration, and scheduled/executed events
      * GET /api/simulations/{fileName}/info
      */
     @GetMapping("/{fileName}/info")
@@ -49,11 +57,118 @@ public class SimulationController {
                 return ResponseEntity.notFound().build();
             }
 
-            return ResponseEntity.ok(Map.of(
-                    "name", file.name,
-                    "path", file.path,
-                    "lastModified", file.lastModified,
-                    "size", file.size));
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("name", file.name);
+            result.put("path", file.path);
+            result.put("lastModified", file.lastModified);
+            result.put("size", file.size);
+            result.put("days", file.days);
+
+            Map<String, Object> metaMap = null;
+            Map<String, Object> configMap = null;
+            List<Map<String, Object>> eventsList = new ArrayList<>();
+            List<Map<String, Object>> executedEventsList = new ArrayList<>();
+
+            try (SqlSession session = databaseService.openSession(decodedName)) {
+                try {
+                    SimulationMeta meta = session.getMapper(SimulationMetaMapper.class).selectFirst();
+                    if (meta != null) {
+                        metaMap = new LinkedHashMap<>();
+                        metaMap.put("id", meta.getId());
+                        metaMap.put("seed", meta.getSeed());
+                        metaMap.put("startTime", meta.getStartTime());
+                        metaMap.put("scenarioName", meta.getScenarioName());
+                        metaMap.put("numStocks", meta.getNumStocks());
+                        metaMap.put("numAgents", meta.getNumAgents());
+                        metaMap.put("simulationDays", meta.getSimulationDays());
+                        metaMap.put("stepsPerDay", meta.getStepsPerDay());
+
+                        if (meta.getConfigJson() != null && !meta.getConfigJson().isBlank()) {
+                            try {
+                                configMap = objectMapper.readValue(
+                                        meta.getConfigJson(),
+                                        new TypeReference<LinkedHashMap<String, Object>>() {});
+                            } catch (Exception ignored) {}
+                        }
+                    }
+                } catch (Exception ignored) {}
+
+                try {
+                    List<EventLogEntity> rawEvents = session.getMapper(EventLogMapper.class).selectAll();
+                    if (rawEvents != null) {
+                        for (EventLogEntity entity : rawEvents) {
+                            Map<String, Object> ev = new LinkedHashMap<>();
+                            ev.put("eventId", entity.getEventId());
+                            ev.put("day", entity.getDay());
+                            ev.put("eventType", entity.getEventType());
+                            ev.put("source", entity.getSource() != null ? entity.getSource() : "SYSTEM");
+                            ev.put("description", entity.getDescription());
+
+                            if (entity.getParametersJson() != null && !entity.getParametersJson().isBlank()) {
+                                try {
+                                    Map<String, Object> parsed = objectMapper.readValue(
+                                            entity.getParametersJson(),
+                                            new TypeReference<LinkedHashMap<String, Object>>() {});
+                                    for (Map.Entry<String, Object> entry : parsed.entrySet()) {
+                                        if ("day".equals(entry.getKey()) && ev.get("day") != null) continue;
+                                        ev.putIfAbsent(entry.getKey(), entry.getValue());
+                                    }
+                                    if (parsed.containsKey("executed")) {
+                                        ev.put("executed", parsed.get("executed"));
+                                    }
+                                    if (parsed.containsKey("status")) {
+                                        ev.put("status", parsed.get("status"));
+                                    }
+                                    if (parsed.containsKey("eventCategory")) {
+                                        ev.put("eventCategory", parsed.get("eventCategory"));
+                                    }
+                                    if (parsed.containsKey("source") && entity.getSource() == null) {
+                                        ev.put("source", parsed.get("source"));
+                                    }
+                                } catch (Exception ignored) {}
+                            }
+
+                            if (!ev.containsKey("eventCategory")) {
+                                String rawType = entity.getEventType();
+                                if ("POLICY_CHANGE".equals(rawType) || "POLICY".equals(rawType)) {
+                                    ev.put("eventCategory", "POLICY");
+                                } else if ("MARKET_SHOCK".equals(rawType) || "SHOCK".equals(rawType)) {
+                                    ev.put("eventCategory", "SHOCK");
+                                } else if ("CIRCUIT_BREAKER".equals(rawType)) {
+                                    ev.put("eventCategory", "CIRCUIT_BREAKER");
+                                } else {
+                                    ev.put("eventCategory", rawType != null ? rawType : "OTHER");
+                                }
+                            }
+
+                            boolean isExecuted = true;
+                            Object execObj = ev.get("executed");
+                            if (execObj instanceof Boolean b) {
+                                isExecuted = b;
+                            } else if (execObj != null) {
+                                isExecuted = Boolean.parseBoolean(String.valueOf(execObj));
+                            }
+                            ev.put("executed", isExecuted);
+                            ev.putIfAbsent("status", isExecuted ? "EXECUTED" : "PENDING");
+
+                            eventsList.add(ev);
+                            if (isExecuted) {
+                                executedEventsList.add(ev);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+            } catch (Exception ignored) {}
+
+            eventsList.sort(Comparator.comparingInt(m -> ((Number) m.getOrDefault("day", 0)).intValue()));
+            executedEventsList.sort(Comparator.comparingInt(m -> ((Number) m.getOrDefault("day", 0)).intValue()));
+
+            result.put("meta", metaMap);
+            result.put("config", configMap);
+            result.put("events", eventsList);
+            result.put("executedEvents", executedEventsList);
+
+            return ResponseEntity.ok(result);
         } catch (Exception e) {
             return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
         }

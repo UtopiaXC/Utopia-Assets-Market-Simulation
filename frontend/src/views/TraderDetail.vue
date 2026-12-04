@@ -9,6 +9,8 @@ import {
   NStatistic,
   NSpin,
   NButton,
+  NSpace,
+  NSwitch,
   NBreadcrumb,
   NBreadcrumbItem,
   NTag,
@@ -27,12 +29,14 @@ import { LineChart, GraphChart, BarChart } from 'echarts/charts'
 import { 
   GridComponent, 
   TooltipComponent, 
-  LegendComponent 
+  LegendComponent,
+  MarkLineComponent
 } from 'echarts/components'
 import { useSimulationStore } from '@/stores/simulation'
 import { traderApi } from '@/services/api'
 import { useCancellableFetch } from '@/composables/useCancellableFetch'
 import { formatAxisNumber } from '@/utils/format'
+import { buildSingleSimEventMarkLine } from '@/utils/eventMarkers'
 
 use([
   CanvasRenderer, 
@@ -41,7 +45,8 @@ use([
   BarChart,
   GridComponent, 
   TooltipComponent, 
-  LegendComponent
+  LegendComponent,
+  MarkLineComponent
 ])
 
 const route = useRoute()
@@ -57,6 +62,7 @@ const traderId = computed(() => {
 const { loading, fetch: fetchTrader } = useCancellableFetch<any>()
 const traderData = ref<any>(null)
 const trades = ref<any[]>([])
+const showEvents = ref(true)
 
 // Social influence modal
 const showInfluenceModal = ref(false)
@@ -67,6 +73,8 @@ const selectedInfluenceData = ref<any[]>([])
 const assetOption = computed(() => {
   if (!traderData.value?.history) return {}
   const data = traderData.value.history
+  const days = data.map((d: any) => d.day)
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
   return {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
@@ -74,8 +82,8 @@ const assetOption = computed(() => {
       data: ['Savings', 'Stocks', 'Cash', 'Frozen'], 
       textStyle: { color: '#888' } 
     },
-    grid: { left: '12px', right: '16px', top: '15%', bottom: '10%', containLabel: true },
-    xAxis: { type: 'category', data: data.map((d: any) => d.day) },
+    grid: { left: '12px', right: '16px', top: '18%', bottom: '10%', containLabel: true },
+    xAxis: { type: 'category', data: days },
     yAxis: { 
       type: 'value', 
       splitLine: { lineStyle: { color: '#333' } },
@@ -83,7 +91,7 @@ const assetOption = computed(() => {
     },
     series: [
       { name: 'Savings', type: 'line', stack: 'total', areaStyle: {},
-        data: data.map((d: any) => d.privateSavings), itemStyle: { color: '#4CAF50' } },
+        data: data.map((d: any) => d.privateSavings), itemStyle: { color: '#4CAF50' }, markLine },
       { name: 'Stocks', type: 'line', stack: 'total', areaStyle: {},
         data: data.map((d: any) => d.stockValue), itemStyle: { color: '#2196F3' } },
       { name: 'Cash', type: 'line', stack: 'total', areaStyle: {},
@@ -98,13 +106,15 @@ const assetOption = computed(() => {
 const riskOption = computed(() => {
   if (!traderData.value?.history) return {}
   const data = traderData.value.history
+  const days = data.map((d: any) => d.day)
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
   return {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
-    grid: { left: '12px', right: '16px', top: '10%', bottom: '10%', containLabel: true },
-    xAxis: { type: 'category', data: data.map((d: any) => d.day) },
+    grid: { left: '12px', right: '16px', top: '14%', bottom: '10%', containLabel: true },
+    xAxis: { type: 'category', data: days },
     yAxis: { type: 'value', min: 0, max: 1, splitLine: { lineStyle: { color: '#333' } } },
-    series: [{ type: 'line', data: data.map((d: any) => d.riskTolerance), itemStyle: { color: '#E91E63' } }]
+    series: [{ type: 'line', data: data.map((d: any) => d.riskTolerance), itemStyle: { color: '#E91E63' }, markLine }]
   }
 })
 
@@ -353,6 +363,12 @@ onMounted(() => {
             <NGrid :cols="2" :x-gap="16" :y-gap="16">
               <NGridItem>
                 <NCard title="Asset Composition History" style="margin-bottom: 16px">
+                  <template #header-extra>
+                    <NSpace align="center" size="small">
+                      <span style="font-size: 12px; opacity: 0.75;">Show Events</span>
+                      <NSwitch v-model:value="showEvents" size="small" />
+                    </NSpace>
+                  </template>
                   <VChart :option="assetOption" style="height: 300px" autoresize />
                 </NCard>
                 <NCard title="Risk Tolerance">
@@ -385,7 +401,7 @@ onMounted(() => {
     
     <!-- Social Influence Modal -->
     <NModal v-model:show="showInfluenceModal" preset="card" 
-      :title="`Social Influence — Stock ${selectedTrade?.stockId} (Day ${selectedTrade?.day})`"
+      :title="`Social Influence — Stock ${selectedTrade?.stockId} · Day ${selectedTrade?.day}`"
       style="width: 900px; max-width: 95vw;">
       <template v-if="selectedInfluenceData.length > 0">
         <NGrid :cols="2" :x-gap="16">

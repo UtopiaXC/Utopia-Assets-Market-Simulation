@@ -15,6 +15,9 @@ public class StylizedFactsDTO {
     // Volatility Clustering metrics & plots
     public VolatilityClusteringResult volatilityClustering;
 
+    // Leverage Effect metrics & plots
+    public LeverageEffectResult leverageEffect;
+
     public static class StockOption {
         public int id;
         public String code;
@@ -138,5 +141,36 @@ public class StylizedFactsDTO {
             this.absReturn = absReturn;
             this.rollingVol = rollingVol;
         }
+    }
+
+    public static class LeverageEffectResult {
+        public double lag1Correlation;
+        public double minForwardCorrelation;
+        public int minForwardLag;
+        public double asymmetricGamma;
+        public double gammaTStat;
+        public double gammaPValue;
+        public double postDropVol;
+        public double postRiseVol;
+        public double volatilityAsymmetryRatio;
+        public int downEventCount;
+        public int upEventCount;
+        public double decayHalfLifeDays;
+        public double upperConfidenceBand;
+        public double lowerConfidenceBand;
+        public boolean hasLeverageEffect;
+        public String verdict;
+
+        public List<Integer> leadLagTaus;
+        public List<Double> leadLagCorrelations;
+        public List<Double> normalizedLeverage;
+
+        public List<Double[]> nicScatterPoints;
+        public List<Double[]> nicNegativeFitCurve;
+        public List<Double[]> nicPositiveFitCurve;
+
+        public List<Integer> eventHorizons;
+        public List<Double> postDropProfile;
+        public List<Double> postRiseProfile;
     }
 }

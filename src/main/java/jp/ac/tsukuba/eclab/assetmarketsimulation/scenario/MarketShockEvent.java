@@ -70,9 +70,10 @@ public class MarketShockEvent implements SimulationEvent {
         System.out.println(String.format("[SHOCK] Day %d triggered: %s (magnitude=%.2f, target=%s)",
                 targetDay, shockType, magnitude, targetSector));
 
-        // 记录日志
+        // 记录日志 (updating the scheduled event row with executed status & parameters)
         if (sim.dbLogger != null) {
-            sim.dbLogger.logEvent("MARKET_SHOCK", targetDay, description);
+            String source = sim.getScenarioEvents().contains(this) ? "SCENARIO" : "MANUAL";
+            sim.dbLogger.upsertScheduledEvent(this, source);
         }
     }
 
@@ -114,6 +115,11 @@ public class MarketShockEvent implements SimulationEvent {
         map.put("executed", executed);
         map.put("status", executed ? "EXECUTED" : "PENDING");
         return map;
+    }
+
+    @Override
+    public SimulationEvent cloneFresh() {
+        return new MarketShockEvent(targetDay, shockType, magnitude, halfLifeDays, targetSector, targetTraderId, description);
     }
 
     public static void resetIdGenerator() {

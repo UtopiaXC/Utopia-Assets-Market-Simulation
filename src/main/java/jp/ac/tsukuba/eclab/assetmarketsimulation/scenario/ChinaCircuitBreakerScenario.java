@@ -1,6 +1,6 @@
 package jp.ac.tsukuba.eclab.assetmarketsimulation.scenario;
 
-import jp.ac.tsukuba.eclab.assetmarketsimulation.StockMarketSim;
+import java.util.List;
 
 public class ChinaCircuitBreakerScenario implements MarketScenario {
     @Override
@@ -9,23 +9,23 @@ public class ChinaCircuitBreakerScenario implements MarketScenario {
     }
 
     @Override
-    public void apply(StockMarketSim sim) {
-        System.out.println("Applying China Circuit Breaker Scenario...");
-        
-        // Day 100: Introduce 5% circuit breaker
-        sim.schedule.scheduleOnce(new PolicyEvent(200, PolicyEvent.PolicyType.CIRCUIT_BREAKER, 0.05, "Enable 5% Circuit Breaker"));
-        
-        // Day 200: Remove circuit breaker (set high threshold)
-        sim.schedule.scheduleOnce(new PolicyEvent(300, PolicyEvent.PolicyType.CIRCUIT_BREAKER, 1.0, "Remove Circuit Breaker"));
-        
-        // Day 300: Tighten price limits to ±5%
-        sim.schedule.scheduleOnce(new PolicyEvent(400, PolicyEvent.PolicyType.PRICE_LIMIT, 0.05, "Tighten Price Limits to 5%"));
-        
-        // Day 400: Increase leverage to 3x
-        sim.schedule.scheduleOnce(new PolicyEvent(500, PolicyEvent.PolicyType.LEVERAGE, 3.0, "Increase Max Leverage to 3x"));
-        
-        // Day 500: Restore defaults
-        sim.schedule.scheduleOnce(new PolicyEvent(600, PolicyEvent.PolicyType.PRICE_LIMIT, 0.10, "Restore 10% Price Limits"));
-        sim.schedule.scheduleOnce(new PolicyEvent(600, PolicyEvent.PolicyType.LEVERAGE, 2.0, "Restore 2x Leverage"));
+    public String getDescription() {
+        return "Replicates the 2016 China circuit breaker crisis: 5% breaker activation, panic crash, emergency suspension, bailout injection, and deleveraging.";
+    }
+
+    @Override
+    public List<SimulationEvent> createEvents() {
+        return List.of(
+                new PolicyEvent(200, PolicyEvent.PolicyType.CIRCUIT_BREAKER, 0.05,
+                        "Enable 5% Circuit Breaker"),
+                new MarketShockEvent(210, MarketShockEvent.ShockType.SENTIMENT_CRASH, 0.25, 7, "ALL", -1,
+                        "Panic sell-off triggering circuit breaker magnet effect"),
+                new PolicyEvent(220, PolicyEvent.PolicyType.CIRCUIT_BREAKER, 1.0,
+                        "Emergency Suspend Circuit Breaker"),
+                new MarketShockEvent(350, MarketShockEvent.ShockType.CAPITAL_INJECTION, 0.20, 1, "ALL", -1,
+                        "Stabilization fund liquidity injection"),
+                new PolicyEvent(480, PolicyEvent.PolicyType.LEVERAGE, 1.5,
+                        "Tighten Max Leverage to 1.5x")
+        );
     }
 }

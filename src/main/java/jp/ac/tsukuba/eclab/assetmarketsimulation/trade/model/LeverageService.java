@@ -9,7 +9,8 @@ import jp.ac.tsukuba.eclab.assetmarketsimulation.trade.Position;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.trade.trader.BaseTrader;
 import sim.util.Bag;
 
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -100,7 +101,7 @@ public class LeverageService {
      * 触发强制平仓
      */
     public void checkMarginCalls(Bag traders, Market market) {
-        Set<BaseTrader> toForceLiquidate = new HashSet<>();
+        Set<BaseTrader> toForceLiquidate = new LinkedHashSet<>();
 
         // 流动性紧缩冲击带来的额外维持保证金上调
         double extraMargin = (market != null && market.shockManager != null) ?
@@ -142,7 +143,7 @@ public class LeverageService {
 
         // 以当前价格 -2% 紧急卖出所有可用持仓
         Map<Stock, Position> positions = borrower.portfolio.getPositions();
-        for (Map.Entry<Stock, Position> entry : new HashSet<>(positions.entrySet())) {
+        for (Map.Entry<Stock, Position> entry : new ArrayList<>(positions.entrySet())) {
             Stock stock = entry.getKey();
             double availableQty = entry.getValue().availableQuantity;
             if (availableQty > 0) {

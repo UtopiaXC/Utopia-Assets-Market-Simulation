@@ -13,7 +13,8 @@ import {
   NAlert,
   NDivider,
   NText,
-  NIcon
+  NIcon,
+  NSwitch
 } from 'naive-ui'
 import { RefreshOutline, AnalyticsOutline } from '@vicons/ionicons5'
 import VChart from 'vue-echarts'
@@ -46,16 +47,18 @@ use([
 ])
 
 const store = useSimulationStore()
-const activeModule = ref<'fat_tails' | 'volatility_clustering'>('fat_tails')
+const activeModule = ref<'fat_tails' | 'volatility_clustering' | 'leverage_effect'>('fat_tails')
 const selectedStockId = ref<number | null>(-1)
 const logScaleDensity = ref(true)
+const excludeWarmup = ref(false)
 
 const { loading, data: validationData, fetch: fetchValidation } = useCancellableFetch<any>()
 
 // Module options for top dropdown
 const moduleOptions = [
   { label: 'Fat Tails Validation', value: 'fat_tails' },
-  { label: 'Volatility Clustering Validation', value: 'volatility_clustering' }
+  { label: 'Volatility Clustering Validation', value: 'volatility_clustering' },
+  { label: 'Leverage Effect Validation', value: 'leverage_effect' }
 ]
 
 // Stock options for dropdown
@@ -81,6 +84,7 @@ async function loadData() {
     validationApi.getStylizedFacts(
       store.currentSimulation!,
       selectedStockId.value !== null && selectedStockId.value >= 0 ? selectedStockId.value : undefined,
+      excludeWarmup.value ? 100 : 0,
       signal
     )
   )
@@ -92,6 +96,10 @@ watch(() => store.currentSimulation, () => {
 })
 
 watch(selectedStockId, () => {
+  loadData()
+})
+
+watch(excludeWarmup, () => {
   loadData()
 })
 
@@ -116,7 +124,7 @@ const qqPlotOption = computed(() => {
   return {
     backgroundColor: 'transparent',
     title: {
-      text: 'Normal Q-Q Plot (Fat Tail Inverted S-Curve)',
+      text: 'Normal Q-Q Plot',
       left: 10,
       top: 10,
       textStyle: { fontSize: 13, fontWeight: 'bold' }
@@ -125,7 +133,7 @@ const qqPlotOption = computed(() => {
       trigger: 'item',
       formatter: (params: any) => {
         if (params.seriesType === 'scatter') {
-          return `Theoretical: ${params.value[0]?.toFixed(4)}<br/>Empirical (Std): ${params.value[1]?.toFixed(4)}`
+          return `Theoretical: ${params.value[0]?.toFixed(4)}<br/>Empirical: ${params.value[1]?.toFixed(4)}`
         }
         return ''
       }
@@ -221,8 +229,8 @@ const densityPlotOption = computed(() => {
     backgroundColor: 'transparent',
     title: {
       text: isLog
-        ? 'Log Return Density (Semi-Log Scale: Fat Tails Above Normal)'
-        : 'Log Return Distribution vs Fitted Normal N(μ, σ²)',
+        ? 'Log Return Density · Log Scale'
+        : 'Log Return Distribution vs Normal Fit',
       left: 10,
       top: 10,
       textStyle: { fontSize: 13, fontWeight: 'bold' }
@@ -244,7 +252,7 @@ const densityPlotOption = computed(() => {
       }
     },
     legend: {
-      data: ['Sample Density', 'Normal Fit N(μ, σ²)'],
+      data: ['Sample Density', 'Normal Fit'],
       top: 12,
       right: 15
     },
@@ -267,7 +275,7 @@ const densityPlotOption = computed(() => {
     },
     yAxis: {
       type: isLog ? 'log' : 'value',
-      name: isLog ? 'Density (Log₁₀)' : 'Density',
+      name: 'Density',
       logBase: 10,
       min: isLog ? yMin : 0,
       splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
@@ -286,7 +294,7 @@ const densityPlotOption = computed(() => {
         }
       },
       {
-        name: 'Normal Fit N(μ, σ²)',
+        name: 'Normal Fit',
         type: 'line',
         data: normalData,
         smooth: true,
@@ -344,7 +352,7 @@ const tailCcdfOption = computed(() => {
     },
     xAxis: {
       type: 'log',
-      name: '|R| (Log₁₀)',
+      name: '|R|',
       nameLocation: 'middle',
       nameGap: 26,
       logBase: 10,
@@ -353,7 +361,7 @@ const tailCcdfOption = computed(() => {
     },
     yAxis: {
       type: 'log',
-      name: 'P(|R| > x) (Log₁₀)',
+      name: 'CCDF',
       logBase: 10,
       min: 1e-4,
       max: 1,
@@ -402,7 +410,7 @@ const returnTimelineOption = computed(() => {
   return {
     backgroundColor: 'transparent',
     title: {
-      text: 'Daily Log Returns & Extreme Outlier Shocks (> 3σ)',
+      text: 'Daily Log Returns & Extreme Outliers',
       left: 10,
       top: 10,
       textStyle: { fontSize: 13, fontWeight: 'bold' }
@@ -414,7 +422,7 @@ const returnTimelineOption = computed(() => {
       }
     },
     legend: {
-      data: ['Regular Returns', 'Extreme Outliers (> 3σ)'],
+      data: ['Regular Returns', 'Extreme Outliers'],
       top: 12,
       right: 15
     },
@@ -435,7 +443,7 @@ const returnTimelineOption = computed(() => {
     },
     yAxis: {
       type: 'value',
-      name: 'Log Return (R_t)',
+      name: 'Log Return',
       splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
       axisLabel: { formatter: (v: number) => (v * 100).toFixed(2) + '%' }
     },
@@ -457,7 +465,7 @@ const returnTimelineOption = computed(() => {
         }
       },
       {
-        name: 'Extreme Outliers (> 3σ)',
+        name: 'Extreme Outliers',
         type: 'scatter',
         data: outlierPts,
         symbolSize: 7,
@@ -484,7 +492,7 @@ const rawAcfOption = computed(() => {
   return {
     backgroundColor: 'transparent',
     title: {
-      text: 'ACF of Raw Returns (Weak-form Market Efficiency)',
+      text: 'ACF of Raw Returns',
       left: 10,
       top: 10,
       textStyle: { fontSize: 13, fontWeight: 'bold' }
@@ -507,7 +515,7 @@ const rawAcfOption = computed(() => {
     },
     xAxis: {
       type: 'category',
-      name: 'Lag (Days)',
+      name: 'Lag',
       nameLocation: 'middle',
       nameGap: 26,
       data: lags,
@@ -560,7 +568,7 @@ const absAcfOption = computed(() => {
   return {
     backgroundColor: 'transparent',
     title: {
-      text: 'ACF of Absolute & Squared Returns (Long Memory)',
+      text: 'ACF of Absolute & Squared Returns',
       left: 10,
       top: 10,
       textStyle: { fontSize: 13, fontWeight: 'bold' }
@@ -582,7 +590,7 @@ const absAcfOption = computed(() => {
     },
     xAxis: {
       type: 'category',
-      name: 'Lag (Days)',
+      name: 'Lag',
       nameLocation: 'middle',
       nameGap: 26,
       data: lags,
@@ -729,7 +737,7 @@ const archScatterOption = computed(() => {
     },
     xAxis: {
       type: 'value',
-      name: 'Lag-1 Squared Residual (e_{t-1}^2)',
+      name: 'Lag-1 Squared Residual',
       nameLocation: 'middle',
       nameGap: 26,
       splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
@@ -737,7 +745,7 @@ const archScatterOption = computed(() => {
     },
     yAxis: {
       type: 'value',
-      name: 'Current Squared Residual (e_t^2)',
+      name: 'Current Squared Residual',
       splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
       axisLabel: { formatter: (v: number) => formatAxisNumber(v) }
     },
@@ -756,6 +764,317 @@ const archScatterOption = computed(() => {
         symbol: 'none',
         lineStyle: { width: 2, color: '#e03131', type: 'dashed' },
         silent: true
+      }
+    ]
+  }
+})
+
+// ============================================================
+// LEVERAGE EFFECT CHARTS
+// ============================================================
+
+// 1. Lead-Lag Cross-Correlation L(tau)
+const leadLagLeverageOption = computed(() => {
+  const le = validationData.value?.leverageEffect
+  if (!le || !le.leadLagTaus || le.leadLagTaus.length === 0) return {}
+
+  const taus: number[] = le.leadLagTaus
+  const corrs: number[] = le.leadLagCorrelations || []
+  const upperBand = le.upperConfidenceBand ?? 0
+  const lowerBand = le.lowerConfidenceBand ?? 0
+
+  return {
+    backgroundColor: 'transparent',
+    title: {
+      text: 'Lead-Lag Cross-Correlation',
+      left: 10,
+      top: 10,
+      textStyle: { fontSize: 13, fontWeight: 'bold' }
+    },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params: any) => {
+        if (!params || params.length === 0) return ''
+        const p = params[0]
+        const tau = taus[p.dataIndex]
+        const dir = tau > 0 ? 'Forward Lead' : (tau < 0 ? 'Backward Check' : 'Contemporaneous')
+        return `<strong>Lag τ = ${tau}</strong> · ${dir}<br/>Corr: ${Number(p.value).toFixed(4)}<br/>95% CI: ±${upperBand.toFixed(4)}`
+      }
+    },
+    legend: {
+      data: ['Lead-Lag Correlation'],
+      top: 12,
+      right: 15
+    },
+    grid: {
+      left: 55,
+      right: 25,
+      top: 55,
+      bottom: 45,
+      containLabel: true
+    },
+    xAxis: {
+      type: 'category',
+      name: 'Lag τ',
+      nameLocation: 'middle',
+      nameGap: 26,
+      data: taus
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Correlation',
+      scale: true,
+      splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
+      axisLabel: { formatter: (v: number) => formatAxisNumber(v) }
+    },
+    series: [
+      {
+        name: 'Lead-Lag Correlation',
+        type: 'bar',
+        data: corrs,
+        barMaxWidth: 14,
+        itemStyle: {
+          color: (params: any) => {
+            const tau = taus[params.dataIndex]
+            const val = Number(params.value)
+            if (tau > 0 && val < lowerBand) return '#e03131'
+            if (tau > 0 && val < 0) return '#f59e0b'
+            if (val > upperBand || val < lowerBand) return '#f59e0b'
+            return '#2080f0'
+          }
+        },
+        markLine: {
+          symbol: 'none',
+          lineStyle: { type: 'dashed', color: '#888' },
+          data: [
+            { yAxis: upperBand, name: '+95% CI' },
+            { yAxis: lowerBand, name: '-95% CI' },
+            { yAxis: 0, lineStyle: { color: '#aaa', type: 'solid' } }
+          ]
+        }
+      }
+    ]
+  }
+})
+
+// 2. News Impact Curve
+const newsImpactCurveOption = computed(() => {
+  const le = validationData.value?.leverageEffect
+  if (!le || !le.nicScatterPoints || le.nicScatterPoints.length === 0) return {}
+
+  return {
+    backgroundColor: 'transparent',
+    title: {
+      text: 'News Impact Curve',
+      left: 10,
+      top: 10,
+      textStyle: { fontSize: 13, fontWeight: 'bold' }
+    },
+    tooltip: {
+      trigger: 'item',
+      formatter: (params: any) => {
+        if (params.seriesType === 'scatter') {
+          return `Prev Return z: ${params.value[0]?.toFixed(3)}<br/>Next |R_t|: ${(params.value[1] * 100)?.toFixed(3)}%`
+        }
+        return ''
+      }
+    },
+    legend: {
+      data: ['Daily Realized |R_t|', 'Negative Shock Fit', 'Positive Shock Fit'],
+      top: 12,
+      right: 15
+    },
+    grid: {
+      left: 55,
+      right: 25,
+      top: 55,
+      bottom: 45,
+      containLabel: true
+    },
+    xAxis: {
+      type: 'value',
+      name: 'Standardized Shock z_{t-1}',
+      nameLocation: 'middle',
+      nameGap: 26,
+      splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
+      axisLabel: { formatter: (v: number) => formatAxisNumber(v) }
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Next-Day |R_t|',
+      splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
+      axisLabel: { formatter: (v: number) => (v * 100).toFixed(2) + '%' }
+    },
+    series: [
+      {
+        name: 'Daily Realized |R_t|',
+        type: 'scatter',
+        data: le.nicScatterPoints,
+        symbolSize: 4,
+        itemStyle: { color: 'rgba(32, 128, 240, 0.45)' },
+        markLine: {
+          symbol: 'none',
+          lineStyle: { type: 'dashed', color: '#888', width: 1 },
+          data: [{ xAxis: 0 }]
+        }
+      },
+      {
+        name: 'Negative Shock Fit',
+        type: 'line',
+        data: le.nicNegativeFitCurve || [],
+        smooth: true,
+        symbol: 'none',
+        lineStyle: { width: 2.5, color: '#e03131' },
+        itemStyle: { color: '#e03131' }
+      },
+      {
+        name: 'Positive Shock Fit',
+        type: 'line',
+        data: le.nicPositiveFitCurve || [],
+        smooth: true,
+        symbol: 'none',
+        lineStyle: { width: 2.5, color: '#18a058' },
+        itemStyle: { color: '#18a058' }
+      }
+    ]
+  }
+})
+
+// 3. Post-Shock Volatility Trajectory
+const postShockProfileOption = computed(() => {
+  const le = validationData.value?.leverageEffect
+  if (!le || !le.eventHorizons || le.eventHorizons.length === 0) return {}
+
+  return {
+    backgroundColor: 'transparent',
+    title: {
+      text: 'Post-Shock Volatility Trajectory',
+      left: 10,
+      top: 10,
+      textStyle: { fontSize: 13, fontWeight: 'bold' }
+    },
+    tooltip: {
+      trigger: 'axis',
+      formatter: (params: any) => {
+        if (!params || params.length === 0) return ''
+        let html = `<strong>Horizon Day +${params[0].axisValue}</strong><br/>`
+        params.forEach((p: any) => {
+          html += `${p.seriesName}: ${(Number(p.value) * 100).toFixed(3)}%<br/>`
+        })
+        return html
+      }
+    },
+    legend: {
+      data: ['After Extreme Drop', 'After Extreme Rise'],
+      top: 12,
+      right: 15
+    },
+    grid: {
+      left: 55,
+      right: 25,
+      top: 55,
+      bottom: 45,
+      containLabel: true
+    },
+    xAxis: {
+      type: 'category',
+      name: 'Days After Shock',
+      nameLocation: 'middle',
+      nameGap: 26,
+      data: le.eventHorizons.map((h: number) => `+${h}`)
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Mean |R_{t+j}|',
+      scale: true,
+      splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
+      axisLabel: { formatter: (v: number) => (v * 100).toFixed(2) + '%' }
+    },
+    series: [
+      {
+        name: 'After Extreme Drop',
+        type: 'line',
+        data: le.postDropProfile || [],
+        smooth: true,
+        symbolSize: 6,
+        lineStyle: { width: 2.5, color: '#e03131' },
+        itemStyle: { color: '#e03131' }
+      },
+      {
+        name: 'After Extreme Rise',
+        type: 'line',
+        data: le.postRiseProfile || [],
+        smooth: true,
+        symbolSize: 6,
+        lineStyle: { width: 2.5, color: '#18a058' },
+        itemStyle: { color: '#18a058' }
+      }
+    ]
+  }
+})
+
+// 4. Bouchaud Normalized Leverage Decay
+const normalizedLeverageOption = computed(() => {
+  const le = validationData.value?.leverageEffect
+  if (!le || !le.leadLagTaus || le.leadLagTaus.length === 0) return {}
+
+  return {
+    backgroundColor: 'transparent',
+    title: {
+      text: 'Normalized Leverage Function',
+      left: 10,
+      top: 10,
+      textStyle: { fontSize: 13, fontWeight: 'bold' }
+    },
+    tooltip: {
+      trigger: 'axis',
+      formatter: (params: any) => {
+        if (!params || params.length === 0) return ''
+        const p = params[0]
+        return `<strong>Lag τ = ${p.axisValue}</strong><br/>Normalized Index: ${Number(p.value).toFixed(4)}`
+      }
+    },
+    legend: {
+      data: ['Normalized Leverage'],
+      top: 12,
+      right: 15
+    },
+    grid: {
+      left: 55,
+      right: 25,
+      top: 55,
+      bottom: 45,
+      containLabel: true
+    },
+    xAxis: {
+      type: 'category',
+      name: 'Lag τ',
+      nameLocation: 'middle',
+      nameGap: 26,
+      data: le.leadLagTaus
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Normalized Index',
+      scale: true,
+      splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
+      axisLabel: { formatter: (v: number) => formatAxisNumber(v) }
+    },
+    series: [
+      {
+        name: 'Normalized Leverage',
+        type: 'line',
+        data: le.normalizedLeverage || [],
+        smooth: true,
+        symbolSize: 5,
+        lineStyle: { width: 2.2, color: '#f59e0b' },
+        itemStyle: { color: '#f59e0b' },
+        markLine: {
+          symbol: 'none',
+          lineStyle: { color: '#aaa', type: 'solid' },
+          data: [{ yAxis: 0 }]
+        }
       }
     ]
   }
@@ -785,6 +1104,10 @@ const archScatterOption = computed(() => {
               style="width: 240px;"
               placeholder="Select Asset Series"
             />
+            <NSpace align="center" size="small">
+              <NSwitch v-model:value="excludeWarmup" size="small" />
+              <NText depth="2" style="font-size: 13px;">Exclude First 100 Days</NText>
+            </NSpace>
             <NButton type="primary" secondary @click="loadData">
               <template #icon>
                 <NIcon><RefreshOutline /></NIcon>
@@ -805,7 +1128,7 @@ const archScatterOption = computed(() => {
             <NSpace align="center" size="large">
               <span><strong>Target:</strong> {{ validationData.targetName }}</span>
               <span><strong>Total Days:</strong> {{ validationData.totalDays }}</span>
-              <span><strong>Sample Size (Returns):</strong> {{ validationData.sampleSize }}</span>
+              <span><strong>Sample Size:</strong> {{ validationData.sampleSize }}</span>
             </NSpace>
             <NSpace align="center">
               <NButton
@@ -826,14 +1149,14 @@ const archScatterOption = computed(() => {
         <!-- ========================================== -->
         <template v-if="activeModule === 'fat_tails'">
           <!-- Fat Tails KPI Card -->
-          <NCard title="Part I: Fat Tails (Excess Kurtosis & Normality)" :bordered="false" class="stat-card" style="margin-top: 14px;">
+          <NCard title="Part I: Fat Tails" :bordered="false" class="stat-card" style="margin-top: 14px;">
             <template #header-extra>
               <NTag
                 :type="validationData?.fatTails?.isFatTail ? 'success' : 'warning'"
                 round
                 size="small"
               >
-                {{ validationData?.fatTails?.isFatTail ? 'Fat Tails Confirmed' : 'Normal / Weak Tails' }}
+                {{ validationData?.fatTails?.isFatTail ? 'Fat Tails Confirmed' : 'Normal or Weak Tails' }}
               </NTag>
             </template>
             <NGrid :cols="7" :x-gap="12" :y-gap="12">
@@ -871,12 +1194,12 @@ const archScatterOption = computed(() => {
                 </NStatistic>
               </NGridItem>
               <NGridItem>
-                <NStatistic label="Volatility (Std Dev)">
+                <NStatistic label="Volatility">
                   {{ validationData?.fatTails?.stdDev?.toFixed(6) ?? '-' }}
                 </NStatistic>
               </NGridItem>
               <NGridItem>
-                <NStatistic label="Outliers (> 3σ)">
+                <NStatistic label="Outliers">
                   <template #default>
                     <NText :type="validationData?.fatTails?.outlierCount > 0 ? 'warning' : 'default'">
                       {{ validationData?.fatTails?.outlierCount ?? 0 }}
@@ -925,7 +1248,7 @@ const archScatterOption = computed(() => {
         <!-- ========================================== -->
         <template v-else-if="activeModule === 'volatility_clustering'">
           <!-- Volatility Clustering KPI Card -->
-          <NCard title="Part II: Volatility Clustering (ARCH Effect & Memory)" :bordered="false" class="stat-card" style="margin-top: 14px;">
+          <NCard title="Part II: Volatility Clustering" :bordered="false" class="stat-card" style="margin-top: 14px;">
             <template #header-extra>
               <NTag
                 :type="validationData?.volatilityClustering?.hasArchEffect ? 'success' : 'warning'"
@@ -956,12 +1279,12 @@ const archScatterOption = computed(() => {
                 </NStatistic>
               </NGridItem>
               <NGridItem>
-                <NStatistic label="Raw Return ACF(1)">
+                <NStatistic label="Raw Return ACF1">
                   {{ validationData?.volatilityClustering?.rawReturnsAcf?.[0]?.toFixed(4) ?? '-' }}
                 </NStatistic>
               </NGridItem>
               <NGridItem>
-                <NStatistic label="Absolute ACF(1)">
+                <NStatistic label="Absolute ACF1">
                   <template #default>
                     <NText type="success">
                       {{ validationData?.volatilityClustering?.absReturnsAcf?.[0]?.toFixed(4) ?? '-' }}
@@ -970,7 +1293,7 @@ const archScatterOption = computed(() => {
                 </NStatistic>
               </NGridItem>
               <NGridItem>
-                <NStatistic label="95% CI Band (±1.96/√N)">
+                <NStatistic label="95% CI Band">
                   ±{{ validationData?.volatilityClustering?.upperConfidenceBand?.toFixed(4) ?? '-' }}
                 </NStatistic>
               </NGridItem>
@@ -1005,6 +1328,104 @@ const archScatterOption = computed(() => {
             <NGridItem :span="12">
               <NCard :bordered="false" class="chart-card">
                 <VChart :option="archScatterOption" autoresize style="height: 380px; width: 100%;" />
+              </NCard>
+            </NGridItem>
+          </NGrid>
+        </template>
+
+        <!-- ========================================== -->
+        <!-- MODULE 3: LEVERAGE EFFECT VALIDATION       -->
+        <!-- ========================================== -->
+        <template v-else-if="activeModule === 'leverage_effect'">
+          <!-- Leverage Effect KPI Card -->
+          <NCard title="Part III: Leverage Effect" :bordered="false" class="stat-card" style="margin-top: 14px;">
+            <template #header-extra>
+              <NTag
+                :type="validationData?.leverageEffect?.hasLeverageEffect ? 'success' : 'warning'"
+                round
+                size="small"
+              >
+                {{ validationData?.leverageEffect?.hasLeverageEffect ? 'Leverage Effect Confirmed' : 'Symmetric Volatility' }}
+              </NTag>
+            </template>
+            <NGrid :cols="6" :x-gap="12" :y-gap="12">
+              <NGridItem>
+                <NStatistic label="Lag-1 Leverage">
+                  <template #default>
+                    <NText :type="validationData?.leverageEffect?.lag1Correlation < 0 ? 'success' : 'default'">
+                      {{ validationData?.leverageEffect?.lag1Correlation?.toFixed(4) ?? '-' }}
+                    </NText>
+                  </template>
+                </NStatistic>
+              </NGridItem>
+              <NGridItem>
+                <NStatistic label="Asymmetry Gamma">
+                  <template #default>
+                    <NText :type="validationData?.leverageEffect?.asymmetricGamma > 0 ? 'success' : 'default'">
+                      {{ validationData?.leverageEffect?.asymmetricGamma?.toFixed(4) ?? '-' }}
+                    </NText>
+                  </template>
+                </NStatistic>
+              </NGridItem>
+              <NGridItem>
+                <NStatistic label="Gamma Test p-value">
+                  <template #default>
+                    <NText :type="validationData?.leverageEffect?.gammaPValue < 0.05 ? 'error' : 'default'">
+                      {{ validationData?.leverageEffect?.gammaPValue < 1e-4 ? '< 0.0001' : validationData?.leverageEffect?.gammaPValue?.toFixed(4) ?? '-' }}
+                    </NText>
+                  </template>
+                </NStatistic>
+              </NGridItem>
+              <NGridItem>
+                <NStatistic label="Drop-to-Rise Vol Ratio">
+                  <template #default>
+                    <NText :type="validationData?.leverageEffect?.volatilityAsymmetryRatio > 1.2 ? 'success' : 'default'">
+                      {{ validationData?.leverageEffect?.volatilityAsymmetryRatio !== undefined ? `${validationData.leverageEffect.volatilityAsymmetryRatio.toFixed(2)}x` : '-' }}
+                    </NText>
+                  </template>
+                </NStatistic>
+              </NGridItem>
+              <NGridItem>
+                <NStatistic label="Min Forward Corr">
+                  {{ validationData?.leverageEffect?.minForwardCorrelation !== undefined ? `${validationData.leverageEffect.minForwardCorrelation.toFixed(4)} @ τ=${validationData.leverageEffect.minForwardLag}` : '-' }}
+                </NStatistic>
+              </NGridItem>
+              <NGridItem>
+                <NStatistic label="Decay Half-Life">
+                  {{ validationData?.leverageEffect?.decayHalfLifeDays >= 0 ? `${validationData.leverageEffect.decayHalfLifeDays.toFixed(1)} Days` : 'N/A' }}
+                </NStatistic>
+              </NGridItem>
+            </NGrid>
+            <NDivider style="margin: 12px 0;" />
+            <NAlert
+              :type="validationData?.leverageEffect?.hasLeverageEffect ? 'success' : 'info'"
+              :bordered="false"
+              size="small"
+            >
+              {{ validationData?.leverageEffect?.verdict || 'Calculating statistics...' }}
+            </NAlert>
+          </NCard>
+
+          <!-- Leverage Effect 4 Visualizations (2x2 Grid) -->
+          <NGrid :cols="24" :x-gap="16" :y-gap="16" style="margin-top: 16px;">
+            <NGridItem :span="12">
+              <NCard :bordered="false" class="chart-card">
+                <VChart :option="leadLagLeverageOption" autoresize style="height: 380px; width: 100%;" />
+              </NCard>
+            </NGridItem>
+            <NGridItem :span="12">
+              <NCard :bordered="false" class="chart-card">
+                <VChart :option="newsImpactCurveOption" autoresize style="height: 380px; width: 100%;" />
+              </NCard>
+            </NGridItem>
+            <NGridItem :span="12">
+              <NCard :bordered="false" class="chart-card">
+                <VChart :option="postShockProfileOption" autoresize style="height: 380px; width: 100%;" />
+              </NCard>
+            </NGridItem>
+            <NGridItem :span="12">
+              <NCard :bordered="false" class="chart-card">
+                <VChart :option="normalizedLeverageOption" autoresize style="height: 380px; width: 100%;" />
               </NCard>
             </NGridItem>
           </NGrid>

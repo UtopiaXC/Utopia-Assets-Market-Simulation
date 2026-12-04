@@ -1,5 +1,7 @@
 package jp.ac.tsukuba.eclab.assetmarketsimulation.api;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.control.SimulationConfig;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.control.SimulationService;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.control.SimulationSession;
@@ -24,6 +26,8 @@ public class SimulationControlController {
 
     @Autowired
     private SimulationService simulationService;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     // =====================================================
     // Simulation Lifecycle
@@ -51,6 +55,55 @@ public class SimulationControlController {
             SimulationSession.SessionStatus status = simulationService.startSimulation(config);
             return ResponseEntity.ok(status);
         } catch (IllegalStateException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /**
+     * Start a batch / loop simulation run (repeats N times with _1.._N DB naming)
+     * POST /api/control/start/batch
+     */
+    @PostMapping("/start/batch")
+    public ResponseEntity<?> startBatchSimulation(@RequestBody Map<String, Object> body) {
+        try {
+            SimulationConfig config = body.containsKey("config") && body.get("config") != null
+                    ? objectMapper.convertValue(body.get("config"), SimulationConfig.class)
+                    : SimulationConfig.fromDefaults();
+            int repeatCount = body.containsKey("repeatCount") && body.get("repeatCount") != null
+                    ? ((Number) body.get("repeatCount")).intValue()
+                    : 5;
+            String seedMode = body.containsKey("seedMode") && body.get("seedMode") != null
+                    ? String.valueOf(body.get("seedMode"))
+                    : "RANDOM_EACH";
+            String baseName = body.containsKey("baseName") && body.get("baseName") != null
+                    ? String.valueOf(body.get("baseName"))
+                    : config.getSimulationName();
+
+            SimulationSession.SessionStatus status = simulationService.startBatchSimulation(
+                    config, repeatCount, seedMode, baseName);
+            return ResponseEntity.ok(status);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /**
+     * Start a sequential queue of distinct simulation configs
+     * POST /api/control/start/queue
+     */
+    @PostMapping("/start/queue")
+    public ResponseEntity<?> startConfigQueue(@RequestBody Map<String, Object> body) {
+        try {
+            Object jobsObj = body.get("jobs");
+            List<SimulationService.QueueJobSpec> jobs = objectMapper.convertValue(
+                    jobsObj, new TypeReference<List<SimulationService.QueueJobSpec>>() {});
+            SimulationSession.SessionStatus status = simulationService.startConfigQueue(jobs);
+            return ResponseEntity.ok(status);
+        } catch (IllegalArgumentException | IllegalStateException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         } catch (Exception e) {
             return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
@@ -155,6 +208,16 @@ public class SimulationControlController {
     @GetMapping("/events")
     public ResponseEntity<List<Map<String, Object>>> getScheduledEvents() {
         return ResponseEntity.ok(simulationService.getScheduledEvents());
+    }
+
+    @PostMapping("/events/clear")
+    public ResponseEntity<?> clearManualEvents() {
+        try {
+            simulationService.clearManualEvents();
+            return ResponseEntity.ok(Map.of("cleared", true));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 
     /**

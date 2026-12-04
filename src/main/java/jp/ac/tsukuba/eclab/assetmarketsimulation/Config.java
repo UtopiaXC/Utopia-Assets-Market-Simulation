@@ -9,8 +9,8 @@ public final class Config {
     // ============================================================
     // 市场参数 / Market Config
     // ============================================================
-    public static final int MARKET_NUM_STOCKS = 50;
-    public static final int MARKET_SIMULATION_DAYS = 1000;
+    public static final int MARKET_NUM_STOCKS = 20;
+    public static final int MARKET_SIMULATION_DAYS = 600;
     public static final double MARKET_INDEX_BASE = 3000.0;
 
     // 时间参数 / Time Config
@@ -34,7 +34,7 @@ public final class Config {
     public static final double[] STOCK_IPO_PRICE = {3.2, 0.8, 0.1, 3000.0};
     public static final double[] STOCK_IPO_NET_ASSETS = {20.0, 10.0, 1.0, 100.0};
     public static final double[] STOCK_IPO_EPS = {2.2, 2.0, -5.0, 15.0};
-    public static final double[] STOCK_IPO_LIQUID_SHARES = {1.0e8, 0.5e8, 0.2e8, 5.0e8};
+    public static final double[] STOCK_IPO_LIQUID_SHARES = {1.0e7, 5.0e6, 2.5e6, 5.0e7};
 
     public static final double STOCK_FUNDAMENTALS_GROWTH_RATE_MIN = -0.05;
     public static final double STOCK_FUNDAMENTALS_GROWTH_RATE_MAX = 0.15;
@@ -46,45 +46,59 @@ public final class Config {
     // ============================================================
     // 经济体参数 / Economy Config
     // ============================================================
-    public static final double ECONOMY_TOTAL_CAPITAL_POOL = 3.5e11;
+    public static final double ECONOMY_TOTAL_CAPITAL_POOL = 5.0e9;
     public static final int ECONOMY_TOTAL_AGENTS = 5000;
 
     // 宏观与生命周期参数 / Lifecycle Config
     public static final int ECONOMY_TARGET_POPULATION = 5000;
-    public static final double ECONOMY_SOCIAL_POOL_RATIO = 2.0;
+    public static final double ECONOMY_SOCIAL_POOL_RATIO = 1.0;
     public static final double ECONOMY_FOMO_SENSITIVITY = 5.0;
     public static final double ECONOMY_BASE_ENTRY_PROB = 0.01;
+    public static final int ECONOMY_FOMO_LOOKBACK_DAYS = 5;
+    public static final double ECONOMY_FOMO_RETURN_THRESHOLD = 0.02;
 
     // ============================================================
     // Agents 基础比例与参数 / Agents Config
     // ============================================================
     public static final double AGENT_INSTITUTIONAL_POPULATION_RATIO = 0.05;
-    public static final double AGENT_INSTITUTIONAL_CAPITAL_RATIO = 0.70;
-    public static final double AGENT_RETAIL_SUB_RATIO = 0.60;
-    public static final double AGENT_NOISE_SUB_RATIO = 0.40;
+    public static final double AGENT_INSTITUTIONAL_CAPITAL_RATIO = 0.50;
+    public static final double AGENT_RETAIL_SUB_RATIO = 0.58;
+    public static final double AGENT_NOISE_SUB_RATIO = 0.42;
+    public static final double AGENT_RETAIL_CAPITAL_SUB_RATIO = 0.60;
+    public static final double AGENT_INSTITUTIONAL_INVEST_RATIO = 0.80;
+    public static final double AGENT_RETAIL_INVEST_RATIO = 0.50;
+    public static final double AGENT_NOISE_INVEST_RATIO = 0.60;
     public static final double AGENT_INSTITUTIONAL_CASH_STDDEV_RATIO = 0.20;
     public static final double AGENT_RETAIL_NOISE_CASH_STDDEV_RATIO = 0.80;
 
-    public static final int AGENT_INSTITUTIONAL_MAX_STOCKS_MIN = 20;
-    public static final int AGENT_INSTITUTIONAL_MAX_STOCKS_MAX = 100;
-    public static final int AGENT_RETAIL_MAX_STOCKS_MIN = 5;
-    public static final int AGENT_RETAIL_MAX_STOCKS_MAX = 50;
-    public static final int AGENT_NOISE_MAX_STOCKS_MIN = 5;
-    public static final int AGENT_NOISE_MAX_STOCKS_MAX = 50;
+    public static final int AGENT_INSTITUTIONAL_MAX_STOCKS_MIN = 6;
+    public static final int AGENT_INSTITUTIONAL_MAX_STOCKS_MAX = 15;
+    public static final int AGENT_RETAIL_MAX_STOCKS_MIN = 3;
+    public static final int AGENT_RETAIL_MAX_STOCKS_MAX = 10;
+    public static final int AGENT_NOISE_MAX_STOCKS_MIN = 2;
+    public static final int AGENT_NOISE_MAX_STOCKS_MAX = 8;
 
-    public static final int AGENT_INSTITUTIONAL_TRADE_INTERVAL_MIN_DAYS = 3;
-    public static final int AGENT_INSTITUTIONAL_TRADE_INTERVAL_MAX_DAYS = 5;
-    public static final int AGENT_RETAIL_TRADE_INTERVAL_MIN_DAYS = 1;
-    public static final int AGENT_RETAIL_TRADE_INTERVAL_MAX_DAYS = 3;
+    public static final double AGENT_INSTITUTIONAL_MAX_CONCENTRATION = 0.15;
+    public static final double AGENT_RETAIL_MAX_CONCENTRATION = 0.30;
+    public static final double AGENT_NOISE_MAX_CONCENTRATION = 0.30;
+
+    public static final int AGENT_INSTITUTIONAL_TRADE_INTERVAL_MIN_DAYS = 5;
+    public static final int AGENT_INSTITUTIONAL_TRADE_INTERVAL_MAX_DAYS = 9;
+    public static final int AGENT_RETAIL_TRADE_INTERVAL_MIN_DAYS = 2;
+    public static final int AGENT_RETAIL_TRADE_INTERVAL_MAX_DAYS = 4;
     public static final int AGENT_NOISE_TRADE_INTERVAL_MIN_DAYS = 1;
-    public static final int AGENT_NOISE_TRADE_INTERVAL_MAX_DAYS = 3;
+    public static final int AGENT_NOISE_TRADE_INTERVAL_MAX_DAYS = 2;
+
+    public static final double AGENT_INSTITUTIONAL_DAILY_SCAN_RATIO = 0.05;
+    public static final double AGENT_RETAIL_DAILY_SCAN_RATIO = 0.05;
+    public static final double AGENT_NOISE_DAILY_SCAN_RATIO = 0.10;
 
     // 行为参数 / Behaviors Config
     public static final double AGENT_MUTATION_RATE = 0.01;
     public static final double AGENT_MUTATION_STDDEV = 0.05;
 
     // 机构行为 / Institutional Behaviors
-    public static final double AGENT_INSTITUTIONAL_BANKRUPTCY_THRESHOLD = 0.10;
+    public static final double AGENT_INSTITUTIONAL_BANKRUPTCY_THRESHOLD = 0.20;
 
     // 散户进出场参数 / Retail Trader Lifecycle
     public static final double AGENT_RETAIL_DESPAIR_THRESHOLD = 0.20;
@@ -111,41 +125,46 @@ public final class Config {
     public static final double VALUATION_FUND_WEIGHT_INST = 0.80;
     public static final double VALUATION_SOCIAL_WEIGHT_INST = 0.10;
     public static final double VALUATION_TREND_WEIGHT_INST = 0.10;
-    public static final double VALUATION_NOISE_STDDEV_INST = 0.05;
+    public static final double VALUATION_NOISE_STDDEV_INST = 0.015;
     public static final int VALUATION_LOOKBACK_DAYS_INST = 20;
 
     // Retail: 均衡
     public static final double VALUATION_FUND_WEIGHT_RETAIL = 0.50;
     public static final double VALUATION_SOCIAL_WEIGHT_RETAIL = 0.25;
     public static final double VALUATION_TREND_WEIGHT_RETAIL = 0.25;
-    public static final double VALUATION_NOISE_STDDEV_RETAIL = 0.10;
+    public static final double VALUATION_NOISE_STDDEV_RETAIL = 0.03;
     public static final int VALUATION_LOOKBACK_DAYS_RETAIL = 10;
 
     // Noise: 趋势 + 社交主导
     public static final double VALUATION_FUND_WEIGHT_NOISE = 0.10;
     public static final double VALUATION_SOCIAL_WEIGHT_NOISE = 0.30;
     public static final double VALUATION_TREND_WEIGHT_NOISE = 0.60;
-    public static final double VALUATION_NOISE_STDDEV_NOISE = 0.20;
+    public static final double VALUATION_NOISE_STDDEV_NOISE = 0.06;
     public static final int VALUATION_LOOKBACK_DAYS_NOISE = 5;
+    public static final double VALUATION_VOLATILITY_REF = 0.006;
+    public static final double VALUATION_TREND_EXTRAPOLATION_INST = 0.40;
+    public static final double VALUATION_TREND_EXTRAPOLATION_RETAIL = 0.85;
+    public static final double VALUATION_TREND_EXTRAPOLATION_NOISE = 1.05;
+    public static final double VALUATION_NOISE_T_DF = 3.0;
 
     // ============================================================
     // 社交网络参数 / Social Network Config
     // ============================================================
     public static final int SOCIAL_TOP_K_NEIGHBORS = 5;
-    public static final double SOCIAL_SENSITIVITY_BETA = 0.3;
-    public static final int SOCIAL_NETWORK_REBUILD_INTERVAL = 20; // days
+    public static final double SOCIAL_SENSITIVITY_BETA = 0.75;
+    public static final int SOCIAL_NETWORK_REBUILD_INTERVAL = 30; // days
 
     // 分层拓扑参数 / Hierarchical Topology Config
     public static final int SOCIAL_INST_NEIGHBORS_COUNT = 3;      // 散户关注的机构 KOL 数量 (|H_i|)
     public static final int SOCIAL_PEER_NEIGHBORS_COUNT = 3;      // 散户关注的同伴数量 (|P_i|)
-    public static final double SOCIAL_INST_INFLUENCE_RATIO = 0.70; // 机构观点占社会信号的比例 (ρ)
+    public static final double SOCIAL_INST_INFLUENCE_RATIO = 0.45; // 机构观点占社会信号的比例 (ρ)
 
     // 动态信誉与权重参数 / Reputation & Softmax Config
-    public static final double SOCIAL_SOFTMAX_TEMPERATURE = 0.5;   // Softmax 温度参数 (τ)
-    public static final double SOCIAL_MIN_WEIGHT_FLOOR = 0.20;     // 机构基础保底关注度比例 (η)
-    public static final double SOCIAL_ALPHA_EMA_LAMBDA = 0.95;     // 超额收益均值 EMA 平滑系数 (λ_m)
-    public static final double SOCIAL_VARIANCE_EMA_LAMBDA = 0.95;  // 超额收益方差 EMA 平滑系数 (λ_v)
-    public static final int SOCIAL_REPUTATION_WARMUP_DAYS = 10;    // 样本置信度预热天数
+    public static final double SOCIAL_SOFTMAX_TEMPERATURE = 0.06;   // Softmax 温度参数 (τ)
+    public static final double SOCIAL_MIN_WEIGHT_FLOOR = 0.05;     // 机构基础保底关注度比例 (η)
+    public static final double SOCIAL_ALPHA_EMA_LAMBDA = 0.75;     // 超额收益均值 EMA 平滑系数 (λ_m)
+    public static final double SOCIAL_VARIANCE_EMA_LAMBDA = 0.75;  // 超额收益方差 EMA 平滑系数 (λ_v)
+    public static final int SOCIAL_REPUTATION_WARMUP_DAYS = 3;    // 样本置信度预热天数
     public static final double SOCIAL_REPUTATION_SCALE_KAPPA = 1.0; // 风险调整收益缩放因子 (κ)
 
     // ============================================================

@@ -4,7 +4,9 @@ import {
   NCard, 
   NGrid, 
   NGridItem, 
-  NSpin
+  NSpin,
+  NSpace,
+  NSwitch
 } from 'naive-ui'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
@@ -13,12 +15,14 @@ import { LineChart } from 'echarts/charts'
 import { 
   GridComponent, 
   TooltipComponent, 
-  LegendComponent 
+  LegendComponent,
+  MarkLineComponent
 } from 'echarts/components'
 import { useSimulationStore } from '@/stores/simulation'
 import { macroApi } from '@/services/api'
 import { useCancellableFetch } from '@/composables/useCancellableFetch'
 import { formatAxisNumber } from '@/utils/format'
+import { buildSingleSimEventMarkLine } from '@/utils/eventMarkers'
 
 // Register ECharts components
 use([
@@ -26,25 +30,28 @@ use([
   LineChart,
   GridComponent, 
   TooltipComponent, 
-  LegendComponent
+  LegendComponent,
+  MarkLineComponent
 ])
 
 const store = useSimulationStore()
 
 // Data
 const { loading, data: macroData, fetch: fetchMacro } = useCancellableFetch<any>()
+const showEvents = ref(true)
 
 // Population chart
 const populationOption = computed(() => {
   if (!macroData.value?.populationHistory) return {}
   
   const data = macroData.value.populationHistory
+  const days = data.map((d: any) => d.day)
   return {
     backgroundColor: 'transparent',
     title: { text: 'Active Agents', textStyle: { color: '#888' } },
     tooltip: { trigger: 'axis' },
-    grid: { left: '12px', right: '16px', top: '15%', bottom: '10%', containLabel: true },
-    xAxis: { type: 'category', data: data.map((d: any) => d.day) },
+    grid: { left: '12px', right: '16px', top: '18%', bottom: '10%', containLabel: true },
+    xAxis: { type: 'category', data: days },
     yAxis: { 
       type: 'value', 
       splitLine: { lineStyle: { color: '#333' } },
@@ -54,7 +61,8 @@ const populationOption = computed(() => {
       type: 'line',
       data: data.map((d: any) => d.count),
       itemStyle: { color: '#2196F3' },
-      areaStyle: { color: 'rgba(33, 150, 243, 0.2)' }
+      areaStyle: { color: 'rgba(33, 150, 243, 0.2)' },
+      markLine: showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
     }]
   }
 })
@@ -64,6 +72,8 @@ const wealthOption = computed(() => {
   if (!macroData.value?.wealthHistory) return {}
   
   const data = macroData.value.wealthHistory
+  const days = data.map((d: any) => d.day)
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
   return {
     backgroundColor: 'transparent',
     title: { text: 'Macro Wealth Flow', textStyle: { color: '#888' } },
@@ -72,8 +82,8 @@ const wealthOption = computed(() => {
       data: ['Social Pool', 'Savings', 'Market Liq'], 
       textStyle: { color: '#888' } 
     },
-    grid: { left: '12px', right: '16px', top: '18%', bottom: '10%', containLabel: true },
-    xAxis: { type: 'category', data: data.map((d: any) => d.day) },
+    grid: { left: '12px', right: '16px', top: '20%', bottom: '10%', containLabel: true },
+    xAxis: { type: 'category', data: days },
     yAxis: { 
       type: 'value', 
       splitLine: { lineStyle: { color: '#333' } },
@@ -86,7 +96,8 @@ const wealthOption = computed(() => {
         stack: 'total',
         areaStyle: {},
         data: data.map((d: any) => d.socialWealthPool),
-        itemStyle: { color: '#9E9E9E' }
+        itemStyle: { color: '#9E9E9E' },
+        markLine
       },
       {
         name: 'Savings',
@@ -114,7 +125,8 @@ const agentAssetsOption = computed(() => {
   
   const data = macroData.value.agentTypeAssets
   const types = [...new Set(data.map((d: any) => d.traderType))]
-  const days = [...new Set(data.map((d: any) => d.day))].sort((a, b) => a - b)
+  const days = [...new Set(data.map((d: any) => d.day))].sort((a: any, b: any) => a - b) as number[]
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
   
   const colors = ['#2196F3', '#4CAF50', '#FF9800', '#E91E63', '#9C27B0']
   
@@ -123,7 +135,7 @@ const agentAssetsOption = computed(() => {
     title: { text: 'Total Assets by Agent Type', textStyle: { color: '#888' } },
     tooltip: { trigger: 'axis' },
     legend: { data: types, textStyle: { color: '#888' } },
-    grid: { left: '12px', right: '16px', top: '18%', bottom: '10%', containLabel: true },
+    grid: { left: '12px', right: '16px', top: '20%', bottom: '10%', containLabel: true },
     xAxis: { type: 'category', data: days },
     yAxis: { 
       type: 'value', 
@@ -137,7 +149,8 @@ const agentAssetsOption = computed(() => {
         const point = data.find((d: any) => d.day === day && d.traderType === type)
         return point?.value || 0
       }),
-      itemStyle: { color: colors[idx % colors.length] }
+      itemStyle: { color: colors[idx % colors.length] },
+      markLine: idx === 0 ? markLine : undefined
     }))
   }
 })
@@ -148,7 +161,8 @@ const agentRiskOption = computed(() => {
   
   const data = macroData.value.agentTypeRisk
   const types = [...new Set(data.map((d: any) => d.traderType))]
-  const days = [...new Set(data.map((d: any) => d.day))].sort((a, b) => a - b)
+  const days = [...new Set(data.map((d: any) => d.day))].sort((a: any, b: any) => a - b) as number[]
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
   
   const colors = ['#2196F3', '#4CAF50', '#FF9800', '#E91E63', '#9C27B0']
   
@@ -157,7 +171,7 @@ const agentRiskOption = computed(() => {
     title: { text: 'Avg Risk Tolerance', textStyle: { color: '#888' } },
     tooltip: { trigger: 'axis' },
     legend: { data: types, textStyle: { color: '#888' } },
-    grid: { left: '12px', right: '16px', top: '18%', bottom: '10%', containLabel: true },
+    grid: { left: '12px', right: '16px', top: '20%', bottom: '10%', containLabel: true },
     xAxis: { type: 'category', data: days },
     yAxis: { 
       type: 'value', 
@@ -173,7 +187,8 @@ const agentRiskOption = computed(() => {
         const point = data.find((d: any) => d.day === day && d.traderType === type)
         return point?.value || 0
       }),
-      itemStyle: { color: colors[idx % colors.length] }
+      itemStyle: { color: colors[idx % colors.length] },
+      markLine: idx === 0 ? markLine : undefined
     }))
   }
 })
@@ -201,7 +216,13 @@ onMounted(() => {
 
 <template>
   <div>
-    <h1 style="margin-bottom: 24px">Macro Statistics</h1>
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px;">
+      <h1 style="margin: 0">Macro Statistics</h1>
+      <NSpace v-if="store.isConnected" align="center" size="small">
+        <span style="font-size: 13px; opacity: 0.75;">Show Events</span>
+        <NSwitch v-model:value="showEvents" size="small" />
+      </NSpace>
+    </div>
     
     <template v-if="!store.isConnected">
       <NCard>

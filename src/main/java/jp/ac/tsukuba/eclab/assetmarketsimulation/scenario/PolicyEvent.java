@@ -102,9 +102,10 @@ public class PolicyEvent implements SimulationEvent {
                 break;
         }
 
-        // Log the event
+        // Log the event with deterministic scheduled ID & full parameters
         if (sim.dbLogger != null) {
-            sim.dbLogger.logEvent("POLICY_CHANGE", targetDay, description);
+            String source = sim.getScenarioEvents().contains(this) ? "SCENARIO" : "MANUAL";
+            sim.dbLogger.upsertScheduledEvent(this, source);
         }
     }
 
@@ -139,6 +140,11 @@ public class PolicyEvent implements SimulationEvent {
         map.put("executed", executed);
         map.put("status", executed ? "EXECUTED" : "PENDING");
         return map;
+    }
+
+    @Override
+    public SimulationEvent cloneFresh() {
+        return new PolicyEvent(targetDay, policyType, value, description);
     }
 
     public static void resetIdGenerator() {

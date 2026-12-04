@@ -1,6 +1,7 @@
 package jp.ac.tsukuba.eclab.assetmarketsimulation.scenario;
 
-import jp.ac.tsukuba.eclab.assetmarketsimulation.StockMarketSim;
+import java.util.Collections;
+import java.util.List;
 
 public class DefaultScenario implements MarketScenario {
     @Override
@@ -9,8 +10,12 @@ public class DefaultScenario implements MarketScenario {
     }
 
     @Override
-    public void apply(StockMarketSim sim) {
-        // No extra scheduled events. Runs with config defaults.
-        System.out.println("Applying Default Scenario...");
+    public String getDescription() {
+        return "Endogenous baseline market with constant policy parameters and no external shocks.";
+    }
+
+    @Override
+    public List<SimulationEvent> createEvents() {
+        return Collections.emptyList();
     }
 }

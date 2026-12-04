@@ -10,6 +10,12 @@
               <span class="status-dot" :class="{ 'pulsing': isRunning }"></span>
               {{ status.state }}
             </n-tag>
+            <n-tag v-if="status.queueTotalJobs && status.queueTotalJobs > 1" type="info" size="medium" round>
+              Config {{ status.queueCurrentIndex || 0 }} / {{ status.queueTotalJobs }} · Run {{ status.batchCurrentRun || 0 }} / {{ status.batchTotalRuns || 0 }}
+            </n-tag>
+            <n-tag v-else-if="status.batchRunning || (status.batchTotalRuns && status.batchTotalRuns > 1)" type="info" size="medium" round>
+              Loop Run {{ status.batchCurrentRun || 0 }} / {{ status.batchTotalRuns || 0 }}
+            </n-tag>
           </div>
           <div class="hud-subtitle">
             <span>Session: <code>{{ status.sessionId || 'None' }}</code></span>
@@ -24,16 +30,36 @@
 
         <!-- Master Actions -->
         <div class="hud-action-group">
-          <n-button 
-            type="primary" 
-            size="large"
-            :disabled="isRunning" 
-            @click="startSimulation"
-            class="start-btn"
+          <n-dropdown
+            trigger="hover"
+            placement="bottom-start"
+            :options="startDropdownOptions"
+            :disabled="isRunning || status.batchRunning"
+            @select="handleStartMenuSelect"
           >
-            <template #icon><n-icon><Play /></n-icon></template>
-            {{ isPaused ? 'Restart' : 'Start Simulation' }}
-          </n-button>
+            <n-button-group>
+              <n-button 
+                type="primary" 
+                size="large"
+                :disabled="isRunning || status.batchRunning" 
+                @click="startSimulation"
+                class="start-btn"
+              >
+                <template #icon><n-icon><Play /></n-icon></template>
+                {{ isPaused ? 'Restart' : 'Start Simulation' }}
+              </n-button>
+              <n-button
+                type="primary"
+                size="large"
+                :disabled="isRunning || status.batchRunning"
+                @click="openBatchModal"
+                class="start-btn start-caret-btn"
+                title="Run modes"
+              >
+                <template #icon><n-icon><ChevronDownOutline /></n-icon></template>
+              </n-button>
+            </n-button-group>
+          </n-dropdown>
 
           <n-button 
             type="warning" 
@@ -95,7 +121,7 @@
         <div class="progress-meta">
           <span class="meta-label">
             <strong>Day {{ status.currentDay }}</strong> / {{ displayTotalDays }} Days
-            <span class="step-counter">(Step {{ status.currentStepInDay || 0 }} / {{ status.totalStepsPerDay || config.stepsPerDay }})</span>
+            <span class="step-counter">· Step {{ status.currentStepInDay || 0 }} / {{ status.totalStepsPerDay || config.stepsPerDay }}</span>
           </span>
           <span class="meta-percentage">{{ displayProgress.toFixed(2) }}%</span>
         </div>
@@ -142,7 +168,7 @@
                 :type="currentSpeed === 0 ? 'primary' : 'default'"
                 @click="applySpeed(0)"
               >
-                MAX (0ms)
+                MAX
               </n-button>
             </n-button-group>
           </div>
@@ -157,14 +183,14 @@
             <div class="card-header-row">
               <span class="card-label">Market Index</span>
               <n-tag size="tiny" type="info" round class="speed-tag">
-                {{ stepDelay === 0 ? 'MAX (0ms)' : `${stepDelay}ms` }}
+                {{ displayDelayMs === 0 ? 'MAX' : `${displayDelayMs}ms` }}
               </n-tag>
             </div>
             <div class="card-value highlight">
-              {{ (status.marketIndex || config.indexBase).toFixed(2) }}
+              {{ (hasSession && status.marketIndex > 0 ? status.marketIndex : config.indexBase).toFixed(2) }}
             </div>
-            <div class="card-subtext" :class="(metrics.dayReturn || 0) >= 0 ? 'text-success' : 'text-warning'">
-              Intraday: {{ ((metrics.dayReturn || 0) >= 0 ? '+' : '') + ((metrics.dayReturn || 0) * 100).toFixed(2) }}%
+            <div class="card-subtext" :class="((hasSession ? (metrics.dayReturn || 0) : 0) >= 0) ? 'text-success' : 'text-warning'">
+              Intraday: {{ hasSession ? (((metrics.dayReturn || 0) >= 0 ? '+' : '') + ((metrics.dayReturn || 0) * 100).toFixed(2) + '%') : '0.00%' }}
             </div>
           </div>
         </n-grid-item>
@@ -173,8 +199,8 @@
         <n-grid-item>
           <div class="telemetry-card">
             <div class="card-label">Active Agents</div>
-            <div class="card-value">{{ status.activeAgents || config.totalAgents }}</div>
-            <div class="card-subtext">Total: {{ config.totalAgents }}</div>
+            <div class="card-value">{{ hasSession ? status.activeAgents : config.totalAgents }}</div>
+            <div class="card-subtext">Total: {{ hasSession ? (status.totalAgents || metrics.totalAgents || config.totalAgents) : config.totalAgents }}</div>
           </div>
         </n-grid-item>
 
@@ -184,12 +210,12 @@
             <div class="card-label">Circuit Breaker</div>
             <div 
               class="card-value" 
-              :class="metrics.circuitBreakerTriggered ? 'danger' : ((metrics.dayReturn || 0) >= 0 ? 'text-success' : 'text-warning')"
+              :class="(hasSession && metrics.circuitBreakerTriggered) ? 'danger' : (((hasSession ? (metrics.dayReturn || 0) : 0) >= 0) ? 'text-success' : 'text-warning')"
             >
-              {{ metrics.circuitBreakerTriggered ? 'HALTED' : (metrics.dayReturn !== undefined ? ((metrics.dayReturn >= 0 ? '+' : '') + (metrics.dayReturn * 100).toFixed(2) + '%') : '0.00%') }}
+              {{ (hasSession && metrics.circuitBreakerTriggered) ? 'HALTED' : (hasSession && metrics.dayReturn !== undefined ? ((metrics.dayReturn >= 0 ? '+' : '') + (metrics.dayReturn * 100).toFixed(2) + '%') : '0.00%') }}
             </div>
             <div class="card-subtext">
-              Limit: ±{{ (((metrics.circuitBreakerThreshold !== undefined && metrics.circuitBreakerThreshold > 0) ? metrics.circuitBreakerThreshold : config.circuitBreakerThreshold) * 100).toFixed(1) }}%
+              Limit: {{ effectiveCbLimitLabel }}
             </div>
           </div>
         </n-grid-item>
@@ -198,7 +224,7 @@
         <n-grid-item>
           <div class="telemetry-card">
             <div class="card-label">Margin Calls</div>
-            <div class="card-value warning">{{ metrics.totalMarginCalls || 0 }}</div>
+            <div class="card-value warning">{{ hasSession ? (metrics.totalMarginCalls || 0) : 0 }}</div>
             <div class="card-subtext">Triggers</div>
           </div>
         </n-grid-item>
@@ -207,7 +233,7 @@
         <n-grid-item>
           <div class="telemetry-card">
             <div class="card-label">Liquidations</div>
-            <div class="card-value danger">{{ metrics.totalForcedLiquidations || 0 }}</div>
+            <div class="card-value danger">{{ hasSession ? (metrics.totalForcedLiquidations || 0) : 0 }}</div>
             <div class="card-subtext">Forced Closes</div>
           </div>
         </n-grid-item>
@@ -216,8 +242,8 @@
         <n-grid-item>
           <div class="telemetry-card">
             <div class="card-label">Social Wealth Pool</div>
-            <div class="card-value">{{ formatLargeNumber(metrics.socialWealthPool || 0) }}</div>
-            <div class="card-subtext">{{ (config.socialPoolRatio * 100).toFixed(0) }}% Tax Pool</div>
+            <div class="card-value">{{ formatLargeNumber(hasSession ? (metrics.socialWealthPool ?? 0) : (config.totalCapitalPool * config.socialPoolRatio)) }}</div>
+            <div class="card-subtext">{{ (((hasSession ? (status.socialPoolRatio ?? config.socialPoolRatio) : config.socialPoolRatio)) * 100).toFixed(0) }}% Tax Pool</div>
           </div>
         </n-grid-item>
       </n-grid>
@@ -239,9 +265,9 @@
               style="width: 320px"
               @update:value="onPresetChange"
             />
-            <n-text depth="3" class="preset-desc-text">
-              {{ selectedPresetDescription }}
-            </n-text>
+            <n-tag size="small" type="info">
+              Scenario: {{ config.scenarioName }}
+            </n-tag>
           </div>
         </div>
         <div class="config-actions">
@@ -298,7 +324,12 @@
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Market Scenario">
-                  <n-select v-model:value="config.scenarioName" :options="scenarioOptions" :disabled="isRunning" />
+                  <div style="width: 100%;">
+                    <n-select v-model:value="config.scenarioName" :options="scenarioOptions" :disabled="isRunning" />
+                    <n-text v-if="selectedScenarioDescription" depth="3" style="font-size: 12px; display: block; margin-top: 4px;">
+                      {{ selectedScenarioDescription }}
+                    </n-text>
+                  </div>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
@@ -307,9 +338,9 @@
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
-                <n-form-item label="Trading Minutes / Step">
+                <n-form-item label="Minutes per Step">
                   <n-input-number v-model:value="minutesPerStep" :min="1" :max="240" :disabled="isRunning" style="width: 100%">
-                    <template #suffix>mins ({{ config.stepsPerDay }} steps/day)</template>
+                    <template #suffix>mins · {{ config.stepsPerDay }} steps</template>
                   </n-input-number>
                 </n-form-item>
               </n-grid-item>
@@ -332,7 +363,7 @@
               </n-grid-item>
               <n-grid-item>
                 <n-form-item label="Social Wealth Pool Ratio">
-                  <n-slider v-model:value="config.socialPoolRatio" :min="0" :max="0.5" :step="0.01" :disabled="isRunning" style="width: 70%" />
+                  <n-slider v-model:value="config.socialPoolRatio" :min="0" :max="2.0" :step="0.05" :disabled="isRunning" style="width: 70%" />
                   <span class="slider-val">{{ (config.socialPoolRatio * 100).toFixed(0) }}%</span>
                 </n-form-item>
               </n-grid-item>
@@ -354,7 +385,7 @@
               <n-grid-item>
                 <n-form-item label="Institutional Ratio">
                   <n-slider v-model:value="config.institutionalRatio" :min="0.01" :max="0.40" :step="0.01" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.institutionalRatio * 100).toFixed(0) }}% (~{{ Math.round(config.totalAgents * config.institutionalRatio) }} inst)</span>
+                  <span class="slider-val">{{ (config.institutionalRatio * 100).toFixed(0) }}% · {{ Math.round(config.totalAgents * config.institutionalRatio) }} inst</span>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
@@ -364,9 +395,33 @@
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
-                <n-form-item label="Retail Sub-Ratio (vs Noise)">
-                  <n-slider v-model:value="config.retailSubRatio" :min="0.10" :max="0.90" :step="0.05" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.retailSubRatio * 100).toFixed(0) }}% Retail / {{ ((1 - config.retailSubRatio) * 100).toFixed(0) }}% Noise</span>
+                <n-form-item label="Retail Population Share">
+                  <n-slider v-model:value="config.retailSubRatio" :min="0.10" :max="0.90" :step="0.01" :disabled="isRunning" style="width: 70%" />
+                  <span class="slider-val">{{ (config.retailSubRatio * 100).toFixed(0) }}% Retail · {{ ((1 - config.retailSubRatio) * 100).toFixed(0) }}% Noise</span>
+                </n-form-item>
+              </n-grid-item>
+              <n-grid-item>
+                <n-form-item label="Retail Capital Share">
+                  <n-slider v-model:value="config.retailCapitalSubRatio" :min="0.10" :max="0.90" :step="0.05" :disabled="isRunning" style="width: 70%" />
+                  <span class="slider-val">{{ (config.retailCapitalSubRatio * 100).toFixed(0) }}% Retail · {{ ((1 - config.retailCapitalSubRatio) * 100).toFixed(0) }}% Noise</span>
+                </n-form-item>
+              </n-grid-item>
+              <n-grid-item>
+                <n-form-item label="Institutional Active Capital">
+                  <n-slider v-model:value="config.instInvestRatio" :min="0.10" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 70%" />
+                  <span class="slider-val">{{ (config.instInvestRatio * 100).toFixed(0) }}%</span>
+                </n-form-item>
+              </n-grid-item>
+              <n-grid-item>
+                <n-form-item label="Retail Active Capital">
+                  <n-slider v-model:value="config.retailInvestRatio" :min="0.10" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 70%" />
+                  <span class="slider-val">{{ (config.retailInvestRatio * 100).toFixed(0) }}%</span>
+                </n-form-item>
+              </n-grid-item>
+              <n-grid-item>
+                <n-form-item label="Noise Active Capital">
+                  <n-slider v-model:value="config.noiseInvestRatio" :min="0.10" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 70%" />
+                  <span class="slider-val">{{ (config.noiseInvestRatio * 100).toFixed(0) }}%</span>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
@@ -390,12 +445,12 @@
           <div class="sub-section-title">Macro Fundamental Multipliers & Sector Bonus</div>
           <n-grid :cols="4" :x-gap="16" style="margin-bottom: 20px;">
             <n-grid-item>
-              <n-form-item label="P/B Multiplier (M_PB)" label-placement="top">
+              <n-form-item label="PB Multiplier" label-placement="top">
                 <n-input-number v-model:value="config.pbMultiplier" :min="0.1" :max="10" :step="0.1" :disabled="isRunning" style="width: 100%" />
               </n-form-item>
             </n-grid-item>
             <n-grid-item>
-              <n-form-item label="P/E Multiplier (M_PE)" label-placement="top">
+              <n-form-item label="PE Multiplier" label-placement="top">
                 <n-input-number v-model:value="config.peMultiplier" :min="1" :max="100" :step="1" :disabled="isRunning" style="width: 100%" />
               </n-form-item>
             </n-grid-item>
@@ -432,12 +487,18 @@
                   <n-form-item label="Noise StdDev:">
                     <n-input-number v-model:value="config.valNoiseStdDevInst" :min="0" :max="0.5" :step="0.01" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
-                  <n-form-item label="Trade Interval (Days):">
+                  <n-form-item label="Stock Cooldown Days">
                     <n-input-group>
-                      <n-input-number v-model:value="config.valTradeIntervalMinInst" :min="1" :max="config.valTradeIntervalMaxInst" :disabled="isRunning" style="width: 50%" placeholder="Min" />
+                      <n-input-number v-model:value="config.valTradeIntervalMinInst" :min="0" :max="config.valTradeIntervalMaxInst" :disabled="isRunning" style="width: 50%" placeholder="Min" />
                       <n-input-group-label>~</n-input-group-label>
                       <n-input-number v-model:value="config.valTradeIntervalMaxInst" :min="config.valTradeIntervalMinInst" :max="30" :disabled="isRunning" style="width: 50%" placeholder="Max" />
                     </n-input-group>
+                  </n-form-item>
+                  <n-form-item label="Daily Scan Ratio:">
+                    <n-slider v-model:value="config.valDailyScanRatioInst" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" />
+                  </n-form-item>
+                  <n-form-item label="Max Stock Concentration:">
+                    <n-input-number v-model:value="config.valMaxConcentrationInst" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                 </n-form>
               </n-card>
@@ -462,12 +523,18 @@
                   <n-form-item label="Noise StdDev:">
                     <n-input-number v-model:value="config.valNoiseStdDevRetail" :min="0" :max="0.5" :step="0.01" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
-                  <n-form-item label="Trade Interval (Days):">
+                  <n-form-item label="Stock Cooldown Days">
                     <n-input-group>
-                      <n-input-number v-model:value="config.valTradeIntervalMinRetail" :min="1" :max="config.valTradeIntervalMaxRetail" :disabled="isRunning" style="width: 50%" placeholder="Min" />
+                      <n-input-number v-model:value="config.valTradeIntervalMinRetail" :min="0" :max="config.valTradeIntervalMaxRetail" :disabled="isRunning" style="width: 50%" placeholder="Min" />
                       <n-input-group-label>~</n-input-group-label>
                       <n-input-number v-model:value="config.valTradeIntervalMaxRetail" :min="config.valTradeIntervalMinRetail" :max="30" :disabled="isRunning" style="width: 50%" placeholder="Max" />
                     </n-input-group>
+                  </n-form-item>
+                  <n-form-item label="Daily Scan Ratio:">
+                    <n-slider v-model:value="config.valDailyScanRatioRetail" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" />
+                  </n-form-item>
+                  <n-form-item label="Max Stock Concentration:">
+                    <n-input-number v-model:value="config.valMaxConcentrationRetail" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                 </n-form>
               </n-card>
@@ -492,12 +559,18 @@
                   <n-form-item label="Noise StdDev:">
                     <n-input-number v-model:value="config.valNoiseStdDevNoise" :min="0" :max="0.5" :step="0.01" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
-                  <n-form-item label="Trade Interval (Days):">
+                  <n-form-item label="Stock Cooldown Days">
                     <n-input-group>
-                      <n-input-number v-model:value="config.valTradeIntervalMinNoise" :min="1" :max="config.valTradeIntervalMaxNoise" :disabled="isRunning" style="width: 50%" placeholder="Min" />
+                      <n-input-number v-model:value="config.valTradeIntervalMinNoise" :min="0" :max="config.valTradeIntervalMaxNoise" :disabled="isRunning" style="width: 50%" placeholder="Min" />
                       <n-input-group-label>~</n-input-group-label>
                       <n-input-number v-model:value="config.valTradeIntervalMaxNoise" :min="config.valTradeIntervalMinNoise" :max="30" :disabled="isRunning" style="width: 50%" placeholder="Max" />
                     </n-input-group>
+                  </n-form-item>
+                  <n-form-item label="Daily Scan Ratio:">
+                    <n-slider v-model:value="config.valDailyScanRatioNoise" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" />
+                  </n-form-item>
+                  <n-form-item label="Max Stock Concentration:">
+                    <n-input-number v-model:value="config.valMaxConcentrationNoise" :min="0.05" :max="1.0" :step="0.05" :disabled="isRunning" style="width: 100%" />
                   </n-form-item>
                 </n-form>
               </n-card>
@@ -512,34 +585,34 @@
           <n-form label-placement="left" label-width="240px">
             <n-grid :cols="2" :x-gap="32">
               <n-grid-item>
-                <n-form-item label="Followed Institutions (|H_i|)">
+                <n-form-item label="Followed Institutions">
                   <n-input-number v-model:value="config.socialInstNeighborsCount" :min="1" :max="20" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
-                <n-form-item label="Followed Peers (|P_i|)">
+                <n-form-item label="Followed Peers">
                   <n-input-number v-model:value="config.socialPeerNeighborsCount" :min="0" :max="20" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
-                <n-form-item label="Institutional Influence Share (rho)">
+                <n-form-item label="Institutional Influence">
                   <n-slider v-model:value="config.socialInstInfluenceRatio" :min="0" :max="1" :step="0.05" :disabled="isRunning" style="width: 70%" />
                   <span class="slider-val">{{ (config.socialInstInfluenceRatio * 100).toFixed(0) }}%</span>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
-                <n-form-item label="Softmax Temperature (tau)">
+                <n-form-item label="Softmax Temperature">
                   <n-input-number v-model:value="config.socialSoftmaxTemperature" :min="0.05" :max="5.0" :step="0.05" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
-                <n-form-item label="Min Attention Floor (eta)">
+                <n-form-item label="Minimum Attention Floor">
                   <n-slider v-model:value="config.socialMinWeightFloor" :min="0.05" :max="0.50" :step="0.05" :disabled="isRunning" style="width: 70%" />
-                  <span class="slider-val">{{ (config.socialMinWeightFloor * 100).toFixed(0) }}% (Floor: {{ ((config.socialMinWeightFloor / config.socialInstNeighborsCount) * 100).toFixed(1) }}%/inst)</span>
+                  <span class="slider-val">{{ (config.socialMinWeightFloor * 100).toFixed(0) }}% · {{ ((config.socialMinWeightFloor / config.socialInstNeighborsCount) * 100).toFixed(1) }}% per inst</span>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
-                <n-form-item label="Alpha EMA Smoothing (lambda_m)">
+                <n-form-item label="Alpha EMA Smoothing">
                   <n-input-number v-model:value="config.socialAlphaEmaLambda" :min="0.5" :max="0.99" :step="0.01" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
@@ -549,7 +622,7 @@
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
-                <n-form-item label="Social Sensitivity Base (beta)">
+                <n-form-item label="Social Sensitivity">
                   <n-input-number v-model:value="config.socialSensitivityBeta" :min="0.05" :max="2.0" :step="0.05" :disabled="isRunning" style="width: 100%" />
                 </n-form-item>
               </n-grid-item>
@@ -564,32 +637,32 @@
           <n-form label-placement="left" label-width="220px">
             <n-grid :cols="2" :x-gap="32">
               <n-grid-item>
-                <n-form-item label="Price Limit Ratio (L_limit)">
+                <n-form-item label="Price Limit">
                   <n-slider v-model:value="config.priceLimitRatio" :min="0" :max="0.30" :step="0.01" :disabled="isRunning" style="width: 70%" />
                   <span class="slider-val">±{{ (config.priceLimitRatio * 100).toFixed(0) }}%</span>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
-                <n-form-item label="Circuit Breaker (Th_halt)">
+                <n-form-item label="Circuit Breaker">
                   <n-slider v-model:value="config.circuitBreakerThreshold" :min="0.01" :max="0.20" :step="0.005" :disabled="isRunning" style="width: 70%" />
                   <span class="slider-val">±{{ (config.circuitBreakerThreshold * 100).toFixed(1) }}%</span>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
-                <n-form-item label="Max Leverage Ratio (Lev_max)">
+                <n-form-item label="Max Leverage">
                   <n-slider v-model:value="config.maxLeverageRatio" :min="1" :max="10" :step="0.5" :disabled="isRunning" style="width: 70%" />
                   <span class="slider-val">{{ config.maxLeverageRatio.toFixed(1) }}x</span>
                 </n-form-item>
               </n-grid-item>
               <n-grid-item>
-                <n-form-item label="Settlement Cycle (N_settle)">
+                <n-form-item label="Settlement Cycle">
                   <n-select 
                     v-model:value="config.settlementDays" 
                     :options="[
-                      { label: 'T+0 (Instant)', value: 0 },
-                      { label: 'T+1 (Next Day)', value: 1 },
-                      { label: 'T+2 (2 Days)', value: 2 },
-                      { label: 'T+3 (3 Days)', value: 3 }
+                      { label: 'T+0 Instant', value: 0 },
+                      { label: 'T+1 Next Day', value: 1 },
+                      { label: 'T+2 Two Days', value: 2 },
+                      { label: 'T+3 Three Days', value: 3 }
                     ]"
                     :disabled="isRunning" 
                     style="width: 100%"
@@ -605,7 +678,7 @@
               <n-grid-item>
                 <n-form-item label="Daily Financing Interest">
                   <n-input-number v-model:value="config.leverageInterestRateDaily" :min="0.00005" :max="0.005" :step="0.0001" :disabled="isRunning" style="width: 100%">
-                    <template #suffix>({{ (config.leverageInterestRateDaily * 365 * 100).toFixed(1) }}% / yr)</template>
+                    <template #suffix>{{ (config.leverageInterestRateDaily * 365 * 100).toFixed(1) }}% APR</template>
                   </n-input-number>
                 </n-form-item>
               </n-grid-item>
@@ -614,8 +687,8 @@
         </n-card>
       </n-tab-pane>
 
-      <!-- Tab 6: Logging & Performance I/O -->
-      <n-tab-pane name="logging" tab="Logging & I/O">
+      <!-- Tab 6: Data Logging -->
+      <n-tab-pane name="logging" tab="Data Logging">
         <n-card :bordered="false">
           <n-form label-placement="left" label-width="260px">
             <n-grid :cols="2" :x-gap="32">
@@ -647,7 +720,7 @@
       </n-tab-pane>
 
       <!-- Tab 7: Dynamic Events Schedule -->
-      <n-tab-pane name="events" tab="Scheduled Events">
+      <n-tab-pane name="events" :tab="`Scheduled Events · ${displayedEvents.length}`">
         <n-card :bordered="false">
           <div class="sub-section-title">Schedule Regulatory Policies & Market Shocks</div>
           
@@ -764,31 +837,238 @@
           </n-form>
 
           <n-divider style="margin: 20px 0 16px 0;" />
-          <div class="sub-section-title">Scheduled Events List (Real-Time Status)</div>
+          <div class="sub-section-title">Scheduled Events List</div>
           <n-data-table 
             :columns="eventColumns" 
-            :data="scheduledEvents" 
+            :data="displayedEvents" 
             :bordered="false" 
             size="small" 
           />
         </n-card>
       </n-tab-pane>
     </n-tabs>
+
+    <!-- Loop Simulation Run Modal -->
+    <n-modal
+      v-model:show="showBatchModal"
+      preset="card"
+      title="Loop Simulation Run"
+      style="width: 560px; max-width: 95vw;"
+    >
+      <n-form label-placement="left" label-width="150px">
+        <n-form-item label="Repeat Count">
+          <n-input-number
+            v-model:value="batchRepeatCount"
+            :min="2"
+            :max="100"
+            style="width: 100%"
+          >
+            <template #suffix>runs</template>
+          </n-input-number>
+        </n-form-item>
+
+        <n-form-item label="Base File Name">
+          <n-input
+            v-model:value="batchBaseName"
+            placeholder="e.g. sim_experiment"
+          />
+        </n-form-item>
+
+        <n-form-item label="Random Seed Mode">
+          <n-radio-group v-model:value="batchSeedMode">
+            <n-space vertical size="small">
+              <n-radio value="RANDOM_EACH">New Random Seed Each Run</n-radio>
+              <n-radio value="INCREMENTAL">Incremental Seed</n-radio>
+              <n-radio value="FIXED">Fixed Seed</n-radio>
+            </n-space>
+          </n-radio-group>
+        </n-form-item>
+
+        <n-form-item label="Output Preview">
+          <n-space size="small" wrap>
+            <n-tag
+              v-for="name in batchPreviewNames"
+              :key="name"
+              size="small"
+              :type="name === '...' ? 'default' : 'info'"
+              :bordered="false"
+            >
+              {{ name }}
+            </n-tag>
+          </n-space>
+        </n-form-item>
+      </n-form>
+
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="showBatchModal = false">Cancel</n-button>
+          <n-button
+            type="primary"
+            :loading="batchSubmitting"
+            @click="startBatchSimulation"
+          >
+            <template #icon><n-icon><Play /></n-icon></template>
+            Start {{ batchRepeatCount }} Runs
+          </n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
+    <!-- Config Queue Run Modal -->
+    <n-modal
+      v-model:show="showQueueModal"
+      preset="card"
+      title="Config Queue Run"
+      style="width: 780px; max-width: 96vw;"
+    >
+      <div style="margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+        <n-space>
+          <n-button size="small" type="primary" secondary @click="addCurrentConfigToQueue">
+            <template #icon><n-icon><AddOutline /></n-icon></template>
+            Add Current Config
+          </n-button>
+          <n-button size="small" type="info" secondary @click="triggerQueueImportFiles">
+            <template #icon><n-icon><CloudUploadOutline /></n-icon></template>
+            Import Config Files
+          </n-button>
+          <input
+            type="file"
+            ref="queueFileInputRef"
+            accept=".json"
+            multiple
+            style="display: none"
+            @change="handleQueueFilesImport"
+          />
+          <n-button size="small" quaternary type="error" :disabled="queueJobs.length === 0" @click="queueJobs = []">
+            Clear Queue
+          </n-button>
+        </n-space>
+        <n-text depth="3" style="font-size: 13px;">
+          {{ queueJobs.length }} configs · {{ totalQueueRuns }} total runs
+        </n-text>
+      </div>
+
+      <div v-if="queueJobs.length === 0" style="padding: 28px 12px; text-align: center; opacity: 0.65;">
+        Add the current configuration or import exported JSON config files to build a run queue.
+      </div>
+
+      <div v-else style="max-height: 440px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px;">
+        <n-card
+          v-for="(job, idx) in queueJobs"
+          :key="job.id"
+          size="small"
+          embedded
+        >
+          <template #header>
+            <n-space align="center" size="small">
+              <n-tag size="small" type="primary" :bordered="false">#{{ idx + 1 }}</n-tag>
+              <n-tag size="small" type="info" :bordered="false">{{ job.config?.scenarioName || 'DefaultScenario' }}</n-tag>
+              <n-tag size="small" :bordered="false">{{ job.config?.totalAgents || 5000 }} Agents</n-tag>
+              <n-tag size="small" :bordered="false">{{ job.config?.simulationDays || 600 }} Days</n-tag>
+              <n-tag v-if="job.manualEvents && job.manualEvents.length > 0" size="small" type="warning" :bordered="false">
+                {{ job.manualEvents.length }} Manual Events
+              </n-tag>
+            </n-space>
+          </template>
+          <template #header-extra>
+            <n-space size="tiny">
+              <n-button size="tiny" quaternary :disabled="idx === 0" @click="moveQueueJob(idx, -1)" title="Move Up">
+                <template #icon><n-icon><ArrowUpOutline /></n-icon></template>
+              </n-button>
+              <n-button size="tiny" quaternary :disabled="idx === queueJobs.length - 1" @click="moveQueueJob(idx, 1)" title="Move Down">
+                <template #icon><n-icon><ArrowDownOutline /></n-icon></template>
+              </n-button>
+              <n-button size="tiny" quaternary type="error" @click="removeQueueJob(idx)" title="Remove">
+                <template #icon><n-icon><TrashOutline /></n-icon></template>
+              </n-button>
+            </n-space>
+          </template>
+
+          <n-grid :cols="3" :x-gap="12" :y-gap="8">
+            <n-grid-item>
+              <n-form-item label="Base Name" label-placement="top" :show-feedback="false">
+                <n-input v-model:value="job.baseName" size="small" placeholder="e.g. exp_config" />
+              </n-form-item>
+            </n-grid-item>
+            <n-grid-item>
+              <n-form-item label="Repeat Count" label-placement="top" :show-feedback="false">
+                <n-input-number v-model:value="job.repeatCount" :min="1" :max="100" size="small" style="width: 100%" />
+              </n-form-item>
+            </n-grid-item>
+            <n-grid-item>
+              <n-form-item label="Seed Mode" label-placement="top" :show-feedback="false">
+                <n-select
+                  v-model:value="job.seedMode"
+                  size="small"
+                  :options="[
+                    { label: 'New Random Seed', value: 'RANDOM_EACH' },
+                    { label: 'Incremental Seed', value: 'INCREMENTAL' },
+                    { label: 'Fixed Seed', value: 'FIXED' }
+                  ]"
+                />
+              </n-form-item>
+            </n-grid-item>
+            <n-grid-item v-if="job.seedMode !== 'RANDOM_EACH'">
+              <n-form-item label="Base Seed" label-placement="top" :show-feedback="false">
+                <n-input-number v-model:value="job.seed" :show-button="false" size="small" placeholder="Auto" style="width: 100%" />
+              </n-form-item>
+            </n-grid-item>
+            <n-grid-item :span="job.seedMode !== 'RANDOM_EACH' ? 2 : 3">
+              <div style="font-size: 12px; opacity: 0.75; margin-top: 6px;">
+                Output:
+                <n-tag
+                  v-for="name in getJobPreviewNames(job)"
+                  :key="name"
+                  size="tiny"
+                  :type="name === '...' ? 'default' : 'info'"
+                  :bordered="false"
+                  style="margin-left: 4px;"
+                >
+                  {{ name }}
+                </n-tag>
+              </div>
+            </n-grid-item>
+          </n-grid>
+        </n-card>
+      </div>
+
+      <template #footer>
+        <n-space justify="space-between" align="center" style="width: 100%;">
+          <n-text depth="3" style="font-size: 13px;">
+            Total queued runs: {{ totalQueueRuns }}
+          </n-text>
+          <n-space>
+            <n-button @click="showQueueModal = false">Cancel</n-button>
+            <n-button
+              type="primary"
+              :loading="queueSubmitting"
+              :disabled="queueJobs.length === 0"
+              @click="startConfigQueue"
+            >
+              <template #icon><n-icon><Play /></n-icon></template>
+              Start Queue
+            </n-button>
+          </n-space>
+        </n-space>
+      </template>
+    </n-modal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, h } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, h, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   NCard, NButton, NButtonGroup, NProgress, NText, NIcon, NTag,
   NTabs, NTabPane, NForm, NFormItem, NInputNumber, NSelect, NSlider,
   NGrid, NGridItem, NInput, NDivider, NDataTable, NSwitch, NInputGroup,
+  NDropdown, NModal, NRadioGroup, NRadio, NSpace,
   useMessage, useDialog
 } from 'naive-ui'
 import {
   Play, Pause, Stop, Refresh, Speedometer,
-  Sparkles, BarChart, DownloadOutline, CloudUploadOutline, DiceOutline, CopyOutline
+  Sparkles, BarChart, DownloadOutline, CloudUploadOutline, DiceOutline, CopyOutline,
+  ChevronDownOutline, AddOutline, ArrowUpOutline, ArrowDownOutline, TrashOutline
 } from '@vicons/ionicons5'
 import { controlApi, scenarioApi } from '@/services/api'
 import { useSimulationStore } from '@/stores/simulation'
@@ -818,7 +1098,7 @@ const status = ref({
   simulationName: null as string | null,
   state: 'NO_SESSION',
   currentDay: 0,
-  totalDays: 1000,
+  totalDays: 0,
   progress: 0,
   activeAgents: 0,
   marketIndex: 0,
@@ -826,7 +1106,18 @@ const status = ref({
   lastError: null as string | null,
   currentStepInDay: 0,
   totalStepsPerDay: 22,
-  seed: null as number | null
+  seed: null as number | null,
+  totalAgents: 0,
+  socialPoolRatio: 1.0,
+  indexBase: 3000.0,
+  effectiveDelayMs: 0,
+  batchRunning: false,
+  batchCurrentRun: 0,
+  batchTotalRuns: 0,
+  batchBaseName: null as string | null,
+  queueCurrentIndex: 0,
+  queueTotalJobs: 0,
+  queueCurrentName: null as string | null
 })
 
 const metrics = ref({
@@ -835,7 +1126,8 @@ const metrics = ref({
   dayReturn: 0.0,
   totalMarginCalls: 0,
   totalForcedLiquidations: 0,
-  socialWealthPool: 0
+  socialWealthPool: 0,
+  totalAgents: 0
 } as Record<string, any>)
 
 // Comprehensive Config State with stepDelay = 0 default
@@ -843,20 +1135,24 @@ const config = ref({
   seed: null as number | null,
   simulationName: simulationName.value,
   scenarioName: 'DefaultScenario',
-  numStocks: 50,
-  simulationDays: 1000,
+  numStocks: 20,
+  simulationDays: 600,
   stepsPerDay: 22,
   indexBase: 3000,
   stepDelay: 0,
 
-  totalCapitalPool: 1000000000,
-  totalAgents: 1000,
-  socialPoolRatio: 0.10,
+  totalCapitalPool: 5000000000,
+  totalAgents: 5000,
+  socialPoolRatio: 1.0,
 
   institutionalRatio: 0.05,
-  institutionalCapitalRatio: 0.70,
-  retailSubRatio: 0.60,
-  noiseSubRatio: 0.40,
+  institutionalCapitalRatio: 0.50,
+  retailSubRatio: 0.58,
+  noiseSubRatio: 0.42,
+  retailCapitalSubRatio: 0.60,
+  instInvestRatio: 0.80,
+  retailInvestRatio: 0.50,
+  noiseInvestRatio: 0.60,
   agentMutationRate: 0.01,
   agentMutationStdDev: 0.05,
 
@@ -881,49 +1177,57 @@ const config = ref({
   valFundWeightInst: 0.80,
   valSocialWeightInst: 0.10,
   valTrendWeightInst: 0.10,
-  valNoiseStdDevInst: 0.05,
+  valNoiseStdDevInst: 0.015,
   valLookbackDaysInst: 20,
-  valTradeIntervalMinInst: 3,
-  valTradeIntervalMaxInst: 5,
+  valTradeIntervalMinInst: 5,
+  valTradeIntervalMaxInst: 9,
+  valDailyScanRatioInst: 0.05,
+  valMaxConcentrationInst: 0.15,
 
   valFundWeightRetail: 0.50,
   valSocialWeightRetail: 0.25,
   valTrendWeightRetail: 0.25,
-  valNoiseStdDevRetail: 0.10,
+  valNoiseStdDevRetail: 0.03,
   valLookbackDaysRetail: 10,
-  valTradeIntervalMinRetail: 1,
-  valTradeIntervalMaxRetail: 3,
+  valTradeIntervalMinRetail: 2,
+  valTradeIntervalMaxRetail: 4,
+  valDailyScanRatioRetail: 0.05,
+  valMaxConcentrationRetail: 0.30,
 
   valFundWeightNoise: 0.10,
   valSocialWeightNoise: 0.30,
   valTrendWeightNoise: 0.60,
-  valNoiseStdDevNoise: 0.20,
+  valNoiseStdDevNoise: 0.06,
   valLookbackDaysNoise: 5,
   valTradeIntervalMinNoise: 1,
-  valTradeIntervalMaxNoise: 3,
+  valTradeIntervalMaxNoise: 2,
+  valDailyScanRatioNoise: 0.10,
+  valMaxConcentrationNoise: 0.30,
 
   socialTopK: 5,
   socialInstNeighborsCount: 3,
   socialPeerNeighborsCount: 3,
-  socialInstInfluenceRatio: 0.70,
-  socialSoftmaxTemperature: 0.50,
-  socialMinWeightFloor: 0.20,
-  socialAlphaEmaLambda: 0.95,
-  socialVarianceEmaLambda: 0.95,
-  socialReputationWarmupDays: 10,
+  socialInstInfluenceRatio: 0.45,
+  socialSoftmaxTemperature: 0.06,
+  socialMinWeightFloor: 0.05,
+  socialAlphaEmaLambda: 0.75,
+  socialVarianceEmaLambda: 0.75,
+  socialReputationWarmupDays: 3,
   socialReputationScaleKappa: 1.0,
-  socialSensitivityBeta: 0.30,
-  socialRebuildInterval: 20,
+  socialSensitivityBeta: 0.75,
+  socialRebuildInterval: 30,
 
   logTrades: true,
   logHoldingsDelta: true,
   logAgentDaily: true,
   logSampleInterval: 1,
-  holdingsSnapshotInterval: 10
+  holdingsSnapshotInterval: 50
 })
 
-const minutesPerStep = ref(15)
+let suppressMinutesWatch = false
+const minutesPerStep = ref(11)
 watch(minutesPerStep, (val) => {
+  if (suppressMinutesWatch) return
   if (val > 0) {
     config.value.stepsPerDay = Math.floor(240 / val)
   }
@@ -933,44 +1237,62 @@ watch(minutesPerStep, (val) => {
 const stepDelay = ref(0)
 const currentSpeed = ref(1)
 
-// Scenarios: Display only class names (name)
+// Scenarios: Store full metadata (name, description, built-in events)
+const scenariosMeta = ref<Array<{ name: string; description: string; events: any[] }>>([])
 const scenarioOptions = ref<{label: string, value: string}[]>([])
 async function loadScenarios() {
   try {
     const data = await scenarioApi.list() as any[]
-    scenarioOptions.value = data.map(s => ({
+    scenariosMeta.value = data || []
+    scenarioOptions.value = scenariosMeta.value.map(s => ({
       label: s.name,
       value: s.name
     }))
   } catch (e) {
+    scenariosMeta.value = [{ name: 'DefaultScenario', description: 'Endogenous baseline market.', events: [] }]
     scenarioOptions.value = [{ label: 'DefaultScenario', value: 'DefaultScenario' }]
   }
 }
+
+const selectedScenarioMeta = computed(() =>
+  scenariosMeta.value.find(s => s.name === config.value.scenarioName)
+)
+
+const selectedScenarioDescription = computed(() =>
+  selectedScenarioMeta.value?.description || ''
+)
 
 // Preset Definitions & Selection
 const selectedPresetId = ref('baseline')
 
 const presetSelectOptions = [
-  { label: 'Standard Baseline (Balanced Equilibrium)', value: 'baseline' },
-  { label: 'Speculative Mania & Herd (FOMO Frenzy)', value: 'bubble' },
-  { label: 'Panic & Circuit Breaker (Crash Test)', value: 'crash' },
-  { label: 'Institutional Rational Market (Value Dominated)', value: 'institutional' },
-  { label: 'High-Speed Batch (Minimal I/O, Fast Execution)', value: 'fast_batch' }
+  { label: 'Standard Baseline', value: 'baseline' },
+  { label: 'Speculative Mania & Herd', value: 'bubble' },
+  { label: 'Panic & Circuit Breaker', value: 'crash' },
+  { label: 'Institutional Rational Market', value: 'institutional' },
+  { label: 'High-Speed Batch', value: 'fast_batch' }
 ]
 
 const presets = [
   {
     id: 'baseline',
     name: 'Standard Baseline',
-    desc: 'Academic balanced equilibrium with standard market structure',
+    desc: 'Calibrated emerging-market equilibrium for 5000 agents and 20 stocks',
     values: {
-      numStocks: 50,
-      totalAgents: 1000,
-      simulationDays: 1000,
+      scenarioName: 'DefaultScenario',
+      numStocks: 20,
+      totalAgents: 5000,
+      simulationDays: 600,
+      totalCapitalPool: 5000000000,
+      socialPoolRatio: 1.0,
       institutionalRatio: 0.05,
-      institutionalCapitalRatio: 0.70,
-      retailSubRatio: 0.60,
-      noiseSubRatio: 0.40,
+      institutionalCapitalRatio: 0.50,
+      retailSubRatio: 0.58,
+      noiseSubRatio: 0.42,
+      retailCapitalSubRatio: 0.60,
+      instInvestRatio: 0.80,
+      retailInvestRatio: 0.50,
+      noiseInvestRatio: 0.60,
       agentMutationRate: 0.01,
       agentMutationStdDev: 0.05,
       priceLimitRatio: 0.10,
@@ -986,30 +1308,36 @@ const presets = [
       valFundWeightInst: 0.80,
       valSocialWeightInst: 0.10,
       valTrendWeightInst: 0.10,
-      valTradeIntervalMinInst: 3,
-      valTradeIntervalMaxInst: 5,
+      valTradeIntervalMinInst: 5,
+      valTradeIntervalMaxInst: 9,
+      valDailyScanRatioInst: 0.05,
+      valMaxConcentrationInst: 0.15,
       valFundWeightRetail: 0.50,
       valSocialWeightRetail: 0.25,
       valTrendWeightRetail: 0.25,
-      valTradeIntervalMinRetail: 1,
-      valTradeIntervalMaxRetail: 3,
+      valTradeIntervalMinRetail: 2,
+      valTradeIntervalMaxRetail: 4,
+      valDailyScanRatioRetail: 0.05,
+      valMaxConcentrationRetail: 0.30,
       valFundWeightNoise: 0.10,
       valSocialWeightNoise: 0.30,
       valTrendWeightNoise: 0.60,
       valTradeIntervalMinNoise: 1,
-      valTradeIntervalMaxNoise: 3,
+      valTradeIntervalMaxNoise: 2,
+      valDailyScanRatioNoise: 0.10,
+      valMaxConcentrationNoise: 0.30,
       socialInstNeighborsCount: 3,
       socialPeerNeighborsCount: 3,
-      socialInstInfluenceRatio: 0.70,
-      socialSoftmaxTemperature: 0.50,
-      socialMinWeightFloor: 0.20,
-      socialAlphaEmaLambda: 0.95,
-      socialReputationWarmupDays: 10,
-      socialSensitivityBeta: 0.30,
+      socialInstInfluenceRatio: 0.45,
+      socialSoftmaxTemperature: 0.06,
+      socialMinWeightFloor: 0.05,
+      socialAlphaEmaLambda: 0.75,
+      socialReputationWarmupDays: 3,
+      socialSensitivityBeta: 0.75,
       logTrades: true,
       logAgentDaily: true,
       logHoldingsDelta: true,
-      holdingsSnapshotInterval: 10,
+      holdingsSnapshotInterval: 50,
       stepDelay: 0
     }
   },
@@ -1018,9 +1346,11 @@ const presets = [
     name: 'Speculative Mania & Herd',
     desc: 'Amplified retail participation, high social imitation, and leverage-fueled momentum',
     values: {
-      numStocks: 50,
-      totalAgents: 1500,
-      simulationDays: 1000,
+      scenarioName: 'FomoBubbleAndBurstScenario',
+      numStocks: 20,
+      totalAgents: 5000,
+      totalCapitalPool: 5000000000,
+      simulationDays: 600,
       institutionalRatio: 0.03,
       institutionalCapitalRatio: 0.50,
       retailSubRatio: 0.35,
@@ -1053,7 +1383,7 @@ const presets = [
       logTrades: true,
       logAgentDaily: true,
       logHoldingsDelta: true,
-      holdingsSnapshotInterval: 10,
+      holdingsSnapshotInterval: 50,
       stepDelay: 0
     }
   },
@@ -1062,9 +1392,11 @@ const presets = [
     name: 'Panic & Circuit Breaker',
     desc: 'Tight price halts, heavy leverage liquidation risks, and sharp panic reactions',
     values: {
-      numStocks: 30,
-      totalAgents: 1000,
-      simulationDays: 1000,
+      scenarioName: 'ChinaCircuitBreakerScenario',
+      numStocks: 20,
+      totalAgents: 5000,
+      totalCapitalPool: 5000000000,
+      simulationDays: 600,
       institutionalRatio: 0.05,
       institutionalCapitalRatio: 0.65,
       retailSubRatio: 0.50,
@@ -1092,22 +1424,24 @@ const presets = [
       logTrades: true,
       logAgentDaily: true,
       logHoldingsDelta: true,
-      holdingsSnapshotInterval: 10,
+      holdingsSnapshotInterval: 50,
       stepDelay: 0
     }
   },
   {
     id: 'institutional',
     name: 'Institutional Rational Market',
-    desc: 'Dominated by fundamental value investors with strict risk controls and low leverage',
+    desc: 'Developed-market control dominated by 70% institutional capital',
     values: {
-      numStocks: 50,
-      totalAgents: 800,
-      simulationDays: 1000,
-      institutionalRatio: 0.20,
-      institutionalCapitalRatio: 0.85,
-      retailSubRatio: 0.70,
-      noiseSubRatio: 0.30,
+      scenarioName: 'InstitutionalValueShockScenario',
+      numStocks: 20,
+      totalAgents: 5000,
+      totalCapitalPool: 5000000000,
+      simulationDays: 600,
+      institutionalRatio: 0.05,
+      institutionalCapitalRatio: 0.70,
+      retailSubRatio: 0.60,
+      noiseSubRatio: 0.40,
       agentMutationRate: 0.005,
       agentMutationStdDev: 0.02,
       priceLimitRatio: 0.10,
@@ -1124,8 +1458,8 @@ const presets = [
       valFundWeightNoise: 0.20,
       valSocialWeightNoise: 0.30,
       valTrendWeightNoise: 0.50,
-      socialInstNeighborsCount: 2,
-      socialPeerNeighborsCount: 2,
+      socialInstNeighborsCount: 5,
+      socialPeerNeighborsCount: 5,
       socialInstInfluenceRatio: 0.50,
       socialSoftmaxTemperature: 0.80,
       socialMinWeightFloor: 0.30,
@@ -1133,7 +1467,7 @@ const presets = [
       logTrades: true,
       logAgentDaily: true,
       logHoldingsDelta: true,
-      holdingsSnapshotInterval: 10,
+      holdingsSnapshotInterval: 50,
       stepDelay: 0
     }
   },
@@ -1142,9 +1476,11 @@ const presets = [
     name: 'High-Speed Batch',
     desc: 'Minimal I/O and zero delay optimized for fast parameter exploration',
     values: {
-      numStocks: 50,
-      totalAgents: 1000,
-      simulationDays: 1000,
+      scenarioName: 'DefaultScenario',
+      numStocks: 20,
+      totalAgents: 5000,
+      totalCapitalPool: 5000000000,
+      simulationDays: 600,
       logTrades: false,
       logAgentDaily: false,
       logHoldingsDelta: true,
@@ -1170,7 +1506,7 @@ function onPresetChange(presetId: string) {
     if (preset.values.stepDelay !== undefined) {
       stepDelay.value = preset.values.stepDelay
     }
-    message.success(`Applied configuration preset: ${preset.name}`)
+    message.success(`Applied configuration preset: ${preset.name} (Scenario: ${config.value.scenarioName})`)
   }
 }
 
@@ -1193,17 +1529,47 @@ async function copySeed() {
   }
 }
 
+function extractManualEvents(list: any[]): any[] {
+  if (!Array.isArray(list)) return []
+  return list
+    .filter(e => e && e.source !== 'SCENARIO')
+    .map(e => {
+      const isShock = e.eventType === 'SHOCK' || e.eventType === 'MARKET_SHOCK' || e.shockType !== undefined
+      if (isShock) {
+        return {
+          eventType: 'SHOCK',
+          day: Number(e.day ?? 1),
+          shockType: e.shockType || e.subtype || 'SENTIMENT_CRASH',
+          magnitude: Number(e.magnitude ?? e.value ?? 0.25),
+          halfLifeDays: Number(e.halfLifeDays ?? 5),
+          targetSector: e.targetSector || 'ALL',
+          targetTraderId: Number(e.targetTraderId ?? -1),
+          description: e.description || undefined
+        }
+      }
+      return {
+        eventType: 'POLICY',
+        day: Number(e.day ?? 1),
+        policyType: e.policyType || e.subtype || 'SETTLEMENT',
+        value: Number(e.value ?? e.magnitude ?? 0),
+        description: e.description || undefined
+      }
+    })
+}
+
 function exportConfigFile() {
   try {
+    const manualEvents = extractManualEvents(scheduledEvents.value)
     const exportData = {
-      version: '1.0',
+      version: '2.0',
       exportedAt: new Date().toISOString(),
       simulationName: simulationName.value,
+      selectedPresetId: selectedPresetId.value,
       stepDelay: stepDelay.value,
       config: {
         ...config.value
       },
-      scheduledEvents: scheduledEvents.value
+      manualEvents
     }
     const jsonStr = JSON.stringify(exportData, null, 2)
     const blob = new Blob([jsonStr], { type: 'application/json' })
@@ -1215,7 +1581,7 @@ function exportConfigFile() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-    message.success('Configuration exported successfully')
+    message.success(`Configuration exported with ${manualEvents.length} manual events`)
   } catch (e: any) {
     message.error('Failed to export configuration: ' + e.message)
   }
@@ -1234,42 +1600,65 @@ function handleConfigFileImport(event: Event) {
   if (!file) return
 
   const reader = new FileReader()
-  reader.onload = (e) => {
+  reader.onload = async (e) => {
     try {
       const content = e.target?.result as string
       const parsed = JSON.parse(content)
 
-      // Support both structured export format and flat configuration JSON
       const incomingConfig = parsed.config || parsed
 
-      // Update configuration fields
       for (const [key, value] of Object.entries(incomingConfig)) {
         if (key in config.value) {
           (config.value as any)[key] = value
         }
       }
 
-      // Explicitly restore seed if present
       if (incomingConfig.seed !== undefined) {
         config.value.seed = incomingConfig.seed
       } else if (parsed.seed !== undefined) {
         config.value.seed = parsed.seed
       }
 
-      // Restore simulation name and delay if present
-      if (parsed.simulationName) {
-        simulationName.value = parsed.simulationName
+      if (parsed.selectedPresetId && presets.some(p => p.id === parsed.selectedPresetId)) {
+        selectedPresetId.value = parsed.selectedPresetId
+      }
+
+      const importedName = parsed.simulationName || incomingConfig.simulationName
+      if (importedName) {
+        simulationName.value = String(importedName).replace(/\.db$/i, '')
+        config.value.simulationName = simulationName.value
       }
       if (parsed.stepDelay !== undefined) {
         stepDelay.value = parsed.stepDelay
+      } else if (incomingConfig.stepDelay !== undefined) {
+        stepDelay.value = incomingConfig.stepDelay
       }
 
-      // Sync minutesPerStep with stepsPerDay
+      // Sync minutesPerStep display without overwriting imported stepsPerDay
       if (config.value.stepsPerDay && config.value.stepsPerDay > 0) {
+        suppressMinutesWatch = true
         minutesPerStep.value = Math.max(1, Math.round(240 / config.value.stepsPerDay))
+        await nextTick()
+        suppressMinutesWatch = false
       }
 
-      message.success(`Configuration loaded! Seed: ${config.value.seed ?? 'Auto'}`)
+      // Restore manual scheduled events cleanly
+      const importedManual = extractManualEvents(parsed.manualEvents ?? parsed.scheduledEvents ?? [])
+      if (!isRunning.value) {
+        await controlApi.clearEvents()
+        for (const ev of importedManual) {
+          if (ev.eventType === 'SHOCK') {
+            await controlApi.injectMarketShock(ev)
+          } else {
+            await controlApi.injectPolicyEvent(ev.day, ev.policyType, ev.value, ev.description)
+          }
+        }
+        await loadEvents()
+      }
+
+      message.success(
+        `Configuration loaded · Scenario: ${config.value.scenarioName} · Manual Events: ${importedManual.length}`
+      )
     } catch (err: any) {
       message.error('Failed to parse configuration file: ' + err.message)
     }
@@ -1280,24 +1669,249 @@ function handleConfigFileImport(event: Event) {
 
 // Computed Total Days & Progress (Dynamically tracks running session)
 const displayTotalDays = computed(() => {
-  if (status.value.totalDays && status.value.totalDays > 0) {
+  if (hasSession.value && status.value.totalDays && status.value.totalDays > 0) {
     return status.value.totalDays
   }
-  return config.value.simulationDays || 1000
+  return config.value.simulationDays || 600
 })
 
 const displayProgress = computed(() => {
   const total = displayTotalDays.value
-  if (total > 0 && status.value.currentDay > 0) {
+  if (hasSession.value && total > 0 && status.value.currentDay > 0) {
     return Math.min(100, Math.max(0, (status.value.currentDay / total) * 100))
   }
-  return Math.min(100, Math.max(0, status.value.progress || 0))
+  return hasSession.value ? Math.min(100, Math.max(0, status.value.progress || 0)) : 0
 })
 
 // Computed Status
 const hasSession = computed(() => status.value.sessionId !== null && status.value.state !== 'NO_SESSION')
 const isRunning = computed(() => status.value.state === 'RUNNING')
 const isPaused = computed(() => status.value.state === 'PAUSED')
+
+const displayDelayMs = computed(() =>
+  hasSession.value && status.value.effectiveDelayMs !== undefined
+    ? status.value.effectiveDelayMs
+    : stepDelay.value
+)
+
+const effectiveCbLimitLabel = computed(() => {
+  const th = hasSession.value && metrics.value.circuitBreakerThreshold !== undefined
+    ? Number(metrics.value.circuitBreakerThreshold)
+    : Number(config.value.circuitBreakerThreshold)
+  if (!isFinite(th) || th <= 0 || th >= 1.0) return 'Suspended'
+  return `±${(th * 100).toFixed(1)}%`
+})
+
+// Start Split Dropdown & Batch Loop Run State
+const showBatchModal = ref(false)
+const batchRepeatCount = ref(5)
+const batchBaseName = ref('')
+const batchSeedMode = ref<'RANDOM_EACH' | 'INCREMENTAL' | 'FIXED'>('RANDOM_EACH')
+const batchSubmitting = ref(false)
+
+const startDropdownOptions = [
+  { label: 'Run Once', key: 'single' },
+  { label: 'Loop Simulation Run', key: 'batch' },
+  { label: 'Config Queue Run', key: 'queue' }
+]
+
+const batchPreviewNames = computed(() => {
+  const raw = (batchBaseName.value || simulationName.value || 'LoopSim').trim().replace(/\.db$/i, '')
+  const count = Math.max(1, Math.min(100, Number(batchRepeatCount.value) || 1))
+  if (count <= 5) {
+    return Array.from({ length: count }, (_, idx) => `${raw}_${idx + 1}.db`)
+  }
+  return [`${raw}_1.db`, `${raw}_2.db`, `${raw}_3.db`, '...', `${raw}_${count}.db`]
+})
+
+function openBatchModal() {
+  batchBaseName.value = (simulationName.value || generateDefaultName()).replace(/\.db$/i, '')
+  showBatchModal.value = true
+}
+
+// Config Queue Run State
+interface QueueJobItem {
+  id: number
+  baseName: string
+  repeatCount: number
+  seedMode: 'RANDOM_EACH' | 'INCREMENTAL' | 'FIXED'
+  seed: number | null
+  config: Record<string, any>
+  manualEvents: any[]
+}
+
+const showQueueModal = ref(false)
+const queueJobs = ref<QueueJobItem[]>([])
+const queueSubmitting = ref(false)
+const queueFileInputRef = ref<HTMLInputElement | null>(null)
+let nextQueueJobId = 1
+
+const totalQueueRuns = computed(() =>
+  queueJobs.value.reduce((acc, j) => acc + Math.max(1, Number(j.repeatCount) || 1), 0)
+)
+
+function openQueueModal() {
+  if (queueJobs.value.length === 0) {
+    addCurrentConfigToQueue()
+  }
+  showQueueModal.value = true
+}
+
+function addCurrentConfigToQueue() {
+  const baseName = (simulationName.value || generateDefaultName()).trim().replace(/\.db$/i, '')
+  const clonedConfig = JSON.parse(JSON.stringify({ ...config.value, stepDelay: stepDelay.value }))
+  const manualEvents = extractManualEvents(scheduledEvents.value)
+  queueJobs.value.push({
+    id: nextQueueJobId++,
+    baseName,
+    repeatCount: 5,
+    seedMode: 'RANDOM_EACH',
+    seed: clonedConfig.seed ?? null,
+    config: clonedConfig,
+    manualEvents
+  })
+}
+
+function triggerQueueImportFiles() {
+  if (queueFileInputRef.value) {
+    queueFileInputRef.value.value = ''
+    queueFileInputRef.value.click()
+  }
+}
+
+async function handleQueueFilesImport(event: Event) {
+  const target = event.target as HTMLInputElement
+  const files = target.files
+  if (!files || files.length === 0) return
+
+  let added = 0
+  for (const file of Array.from(files)) {
+    try {
+      const content = await file.text()
+      const parsed = JSON.parse(content)
+      const incomingConfig = parsed.config || parsed
+      const mergedConfig = { ...config.value }
+      for (const [key, value] of Object.entries(incomingConfig)) {
+        if (key in mergedConfig) {
+          (mergedConfig as any)[key] = value
+        }
+      }
+      if (parsed.stepDelay !== undefined) {
+        mergedConfig.stepDelay = parsed.stepDelay
+      }
+      const fallbackName = file.name.replace(/\.json$/i, '')
+      const baseName = String(parsed.simulationName || incomingConfig.simulationName || fallbackName).trim().replace(/\.db$/i, '')
+      const manualEvents = extractManualEvents(parsed.manualEvents ?? parsed.scheduledEvents ?? [])
+      const seedVal = incomingConfig.seed ?? parsed.seed ?? null
+
+      queueJobs.value.push({
+        id: nextQueueJobId++,
+        baseName,
+        repeatCount: 5,
+        seedMode: 'RANDOM_EACH',
+        seed: seedVal,
+        config: mergedConfig,
+        manualEvents
+      })
+      added++
+    } catch (err: any) {
+      message.error(`Failed to load ${file.name}: ${err.message}`)
+    }
+  }
+  if (added > 0) {
+    message.success(`Added ${added} configurations to queue`)
+  }
+}
+
+function moveQueueJob(index: number, delta: number) {
+  const nextIdx = index + delta
+  if (nextIdx < 0 || nextIdx >= queueJobs.value.length) return
+  const arr = [...queueJobs.value]
+  const tmp = arr[index]
+  arr[index] = arr[nextIdx]
+  arr[nextIdx] = tmp
+  queueJobs.value = arr
+}
+
+function removeQueueJob(index: number) {
+  queueJobs.value.splice(index, 1)
+}
+
+function getJobPreviewNames(job: QueueJobItem): string[] {
+  const raw = (job.baseName || 'QueueSim').trim().replace(/\.db$/i, '')
+  const count = Math.max(1, Math.min(100, Number(job.repeatCount) || 1))
+  if (count <= 4) {
+    return Array.from({ length: count }, (_, idx) => `${raw}_${idx + 1}.db`)
+  }
+  return [`${raw}_1.db`, `${raw}_2.db`, '...', `${raw}_${count}.db`]
+}
+
+async function startConfigQueue() {
+  if (queueJobs.value.length === 0) return
+  queueSubmitting.value = true
+  try {
+    const jobsPayload = queueJobs.value.map(job => ({
+      baseName: (job.baseName || 'QueueSim').trim().replace(/\.db$/i, ''),
+      repeatCount: Math.max(1, Math.min(100, Number(job.repeatCount) || 1)),
+      seedMode: job.seedMode,
+      seed: job.seedMode === 'RANDOM_EACH' ? null : (job.seed ?? null),
+      config: {
+        ...job.config,
+        simulationName: (job.baseName || 'QueueSim').trim().replace(/\.db$/i, ''),
+        seed: job.seedMode === 'RANDOM_EACH' ? null : (job.seed ?? null)
+      },
+      manualEvents: job.manualEvents || []
+    }))
+    await controlApi.startQueue({ jobs: jobsPayload })
+    showQueueModal.value = false
+    message.success(`Started config queue · ${jobsPayload.length} configs · ${totalQueueRuns.value} runs`)
+    await loadStatus()
+    await loadMetrics()
+    await loadEvents()
+  } catch (e: any) {
+    message.error(e.response?.data?.error || 'Failed to start config queue')
+  } finally {
+    queueSubmitting.value = false
+  }
+}
+
+function handleStartMenuSelect(key: string) {
+  if (key === 'single') {
+    startSimulation()
+  } else if (key === 'batch') {
+    openBatchModal()
+  } else if (key === 'queue') {
+    openQueueModal()
+  }
+}
+
+async function startBatchSimulation() {
+  const repeatCount = Math.max(1, Math.min(100, Number(batchRepeatCount.value) || 5))
+  const baseName = (batchBaseName.value || simulationName.value || generateDefaultName()).trim().replace(/\.db$/i, '')
+  batchSubmitting.value = true
+  try {
+    const payloadConfig = {
+      ...config.value,
+      simulationName: baseName,
+      stepDelay: stepDelay.value
+    }
+    await controlApi.startBatch({
+      config: payloadConfig,
+      repeatCount,
+      seedMode: batchSeedMode.value,
+      baseName
+    })
+    showBatchModal.value = false
+    message.success(`Started loop run · ${repeatCount} runs: ${baseName}_1 .. ${baseName}_${repeatCount}`)
+    await loadStatus()
+    await loadMetrics()
+    await loadEvents()
+  } catch (e: any) {
+    message.error(e.response?.data?.error || 'Failed to start loop simulation')
+  } finally {
+    batchSubmitting.value = false
+  }
+}
 
 const statusTagType = computed(() => {
   switch (status.value.state) {
@@ -1326,10 +1940,16 @@ async function loadStatus() {
     if (data.speedMultiplier !== undefined) {
       currentSpeed.value = data.speedMultiplier
     }
-    // Synchronize running session parameters into form view
+    // Synchronize running/paused session parameters into form view
     if (data.state === 'RUNNING' || data.state === 'PAUSED') {
       if (data.totalDays && data.totalDays > 0) {
         config.value.simulationDays = data.totalDays
+      }
+      if (data.totalAgents && data.totalAgents > 0) {
+        config.value.totalAgents = data.totalAgents
+      }
+      if (data.totalStepsPerDay && data.totalStepsPerDay > 0) {
+        config.value.stepsPerDay = data.totalStepsPerDay
       }
       if (data.simulationName) {
         simulationName.value = data.simulationName
@@ -1414,6 +2034,15 @@ async function resetSession() {
     await controlApi.reset()
     simulationName.value = generateDefaultName()
     config.value.simulationName = simulationName.value
+    metrics.value = {
+      circuitBreakerTriggered: false,
+      circuitBreakerThreshold: config.value.circuitBreakerThreshold,
+      dayReturn: 0.0,
+      totalMarginCalls: 0,
+      totalForcedLiquidations: 0,
+      socialWealthPool: 0,
+      totalAgents: 0
+    }
     message.info('Session reset to idle state')
     await loadStatus()
     await store.fetchSimulations()
@@ -1476,40 +2105,73 @@ const shockForm = ref({
 
 const scheduledEvents = ref<any[]>([])
 
+const displayedEvents = computed(() => {
+  if (hasSession.value) {
+    return scheduledEvents.value
+  }
+  const scenarioEvts = (selectedScenarioMeta.value?.events || []).map((e: any) => ({
+    ...e,
+    source: e.source || 'SCENARIO',
+    status: e.status || 'PENDING'
+  }))
+  const manualEvts = (scheduledEvents.value || []).map((e: any) => ({
+    ...e,
+    source: e.source || 'MANUAL'
+  }))
+  return [...scenarioEvts, ...manualEvts].sort((a, b) => (a.day ?? 0) - (b.day ?? 0))
+})
+
 const policyTypeOptions = [
-  { label: 'Price Limit (L_limit)', value: 'PRICE_LIMIT' },
-  { label: 'Circuit Breaker (Th_halt)', value: 'CIRCUIT_BREAKER' },
-  { label: 'Max Leverage (Lev_max)', value: 'LEVERAGE' },
-  { label: 'Settlement (N_settle)', value: 'SETTLEMENT' },
+  { label: 'Price Limit', value: 'PRICE_LIMIT' },
+  { label: 'Circuit Breaker', value: 'CIRCUIT_BREAKER' },
+  { label: 'Max Leverage', value: 'LEVERAGE' },
+  { label: 'Settlement Cycle', value: 'SETTLEMENT' },
   { label: 'Benchmark Interest Rate', value: 'BENCHMARK_RATE' },
-  { label: 'Required Reserve Ratio (RRR)', value: 'REQUIRED_RESERVE_RATIO' },
-  { label: 'Stamp Duty (Tax)', value: 'STAMP_DUTY' },
-  { label: 'Capital Gains Tax (Tax)', value: 'CAPITAL_GAINS_TAX' },
-  { label: 'Dividend Tax (Tax)', value: 'DIVIDEND_TAX' },
-  { label: 'Disclosure Period (Days)', value: 'DISCLOSURE_PERIOD' },
+  { label: 'Required Reserve Ratio', value: 'REQUIRED_RESERVE_RATIO' },
+  { label: 'Stamp Duty', value: 'STAMP_DUTY' },
+  { label: 'Capital Gains Tax', value: 'CAPITAL_GAINS_TAX' },
+  { label: 'Dividend Tax', value: 'DIVIDEND_TAX' },
+  { label: 'Disclosure Period', value: 'DISCLOSURE_PERIOD' },
   { label: 'Opinion Censorship Damping', value: 'OPINION_CENSORSHIP' }
 ]
 
 const shockTypeOptions = [
-  { label: 'Sentiment Crash (Panic Discount)', value: 'SENTIMENT_CRASH' },
-  { label: 'Rating Downgrade (Growth Penalty)', value: 'RATING_DOWNGRADE' },
-  { label: 'Liquidity Squeeze (Freeze & Margin Call)', value: 'LIQUIDITY_SQUEEZE' },
-  { label: 'Capital Injection (Bailout / Social Pool)', value: 'CAPITAL_INJECTION' }
+  { label: 'Sentiment Crash', value: 'SENTIMENT_CRASH' },
+  { label: 'Rating Downgrade', value: 'RATING_DOWNGRADE' },
+  { label: 'Liquidity Squeeze', value: 'LIQUIDITY_SQUEEZE' },
+  { label: 'Capital Injection', value: 'CAPITAL_INJECTION' }
 ]
 
 const targetSectorOptions = [
-  { label: 'All Sectors (ALL)', value: 'ALL' },
-  { label: 'Technology (TECH)', value: 'TECH' },
-  { label: 'Healthcare (HEALTHCARE)', value: 'HEALTHCARE' },
-  { label: 'Consumer (CONSUMER)', value: 'CONSUMER' },
-  { label: 'Finance (FINANCE)', value: 'FINANCE' },
-  { label: 'Industry (INDUSTRY)', value: 'INDUSTRY' },
-  { label: 'Energy (ENERGY)', value: 'ENERGY' }
+  { label: 'All Sectors', value: 'ALL' },
+  { label: 'Technology', value: 'TECH' },
+  { label: 'Healthcare', value: 'HEALTHCARE' },
+  { label: 'Consumer', value: 'CONSUMER' },
+  { label: 'Finance', value: 'FINANCE' },
+  { label: 'Industry', value: 'INDUSTRY' },
+  { label: 'Energy', value: 'ENERGY' }
 ]
 
 const eventColumns = [
   { title: '#', key: 'id', width: 60 },
   { title: 'Day', key: 'day', width: 85, render: (r: any) => `Day ${r.day}` },
+  {
+    title: 'Source',
+    key: 'source',
+    width: 105,
+    render: (r: any) => {
+      const isScenario = r.source === 'SCENARIO'
+      return h(
+        NTag,
+        {
+          type: isScenario ? 'default' : 'primary',
+          size: 'small',
+          bordered: true
+        },
+        { default: () => isScenario ? 'SCENARIO' : 'MANUAL' }
+      )
+    }
+  },
   {
     title: 'Category',
     key: 'eventType',
@@ -1613,16 +2275,27 @@ onMounted(async () => {
   await loadScenarios()
   await loadStatus()
   await loadEvents()
-  if (isRunning.value) {
+  if (hasSession.value) {
     await loadMetrics()
   }
 
+  let prevState = status.value.state
+  let prevBatchRunning = status.value.batchRunning
+
   pollInterval = window.setInterval(async () => {
     await loadStatus()
-    if (isRunning.value || isPaused.value) {
+    const nowState = status.value.state
+    const nowBatch = status.value.batchRunning
+    if (isRunning.value || isPaused.value || nowBatch) {
       await loadMetrics()
       await loadEvents()
+    } else if ((prevState === 'RUNNING' && nowState === 'COMPLETED') || (prevBatchRunning && !nowBatch)) {
+      await loadMetrics()
+      await loadEvents()
+      await store.fetchSimulations()
     }
+    prevState = nowState
+    prevBatchRunning = nowBatch
   }, 600)
 })
 

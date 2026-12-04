@@ -1,5 +1,6 @@
 package jp.ac.tsukuba.eclab.assetmarketsimulation.trade.model;
 
+import ec.util.MersenneTwisterFast;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.Config;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.control.SimulationConfig;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.trade.trader.BaseTrader;
@@ -38,16 +39,19 @@ public class SocialNetwork {
     private final double minWeightFloor;     // η
 
     // 拓扑邻接关系 (固定/半动态): agentId -> 关注的机构列表
-    private final Map<Integer, List<BaseTrader>> instTopology = new HashMap<>();
+    private final Map<Integer, List<BaseTrader>> instTopology = new LinkedHashMap<>();
 
     // 拓扑邻接关系 (固定/半动态): agentId -> 关注的同伴列表
-    private final Map<Integer, List<BaseTrader>> peerTopology = new HashMap<>();
+    private final Map<Integer, List<BaseTrader>> peerTopology = new LinkedHashMap<>();
 
     // 当日计算后的快照条目: agentId -> List of NeighborEntry
-    private final Map<Integer, List<NeighborEntry>> cachedEntries = new HashMap<>();
+    private final Map<Integer, List<NeighborEntry>> cachedEntries = new LinkedHashMap<>();
 
     // 上次重建拓扑的天数
     private int lastRebuildDay = 0;
+
+    // 社交网络拓扑采样种子 (受主模拟种子约束)
+    private long networkSeed = 42L;
 
     public SocialNetwork() {
         this(Config.SOCIAL_TOP_K_NEIGHBORS, Config.SOCIAL_NETWORK_REBUILD_INTERVAL);
@@ -83,12 +87,16 @@ public class SocialNetwork {
         this.minWeightFloor = Config.SOCIAL_MIN_WEIGHT_FLOOR;
     }
 
+    public void setNetworkSeed(long seed) {
+        this.networkSeed = seed;
+    }
+
     /**
      * 检查并重建拓扑/更新动态权重
      */
     public void checkAndRebuild(int currentDay, Bag traders) {
         if (instTopology.isEmpty() || (currentDay - lastRebuildDay >= rebuildInterval)) {
-            rebuild(traders);
+            rebuild(traders, currentDay);
             lastRebuildDay = currentDay;
         } else {
             updateDynamicWeights(traders);
@@ -99,6 +107,13 @@ public class SocialNetwork {
      * 重建网络拓扑并计算权重
      */
     public void rebuild(Bag traders) {
+        rebuild(traders, 0);
+    }
+
+    /**
+     * 按确定性种子重建指定交易日的网络拓扑并计算权重
+     */
+    public void rebuild(Bag traders, int currentDay) {
         instTopology.clear();
         peerTopology.clear();
         cachedEntries.clear();
@@ -117,22 +132,38 @@ public class SocialNetwork {
             }
         }
 
-        Random rand = new Random(42);
+        MersenneTwisterFast rand = new MersenneTwisterFast(networkSeed ^ (currentDay * 0x9E3779B97F4A7C15L));
 
-        // 1. 为散户/噪音交易者构建关注网络
+        // Build concentrated Head-KOL institutional hub & Star-Peer hub (scale-invariant herding across N=500..5000+)
+        List<BaseTrader> topInstKols = new ArrayList<>(activeInst);
+        topInstKols.sort(Comparator.comparingDouble(BaseTrader::getReputationScore).reversed()
+                .thenComparingInt(t -> t.traderId));
+        if (topInstKols.size() > 15) {
+            topInstKols = new ArrayList<>(topInstKols.subList(0, 15));
+        }
+
+        List<BaseTrader> topPeerKols = new ArrayList<>(activePeers);
+        topPeerKols.sort(Comparator.comparingDouble(BaseTrader::getReputationScore).reversed()
+                .thenComparingInt(t -> t.traderId));
+        if (topPeerKols.size() > 25) {
+            topPeerKols = new ArrayList<>(topPeerKols.subList(0, 25));
+        }
+
+        // 1. 为散户/噪音交易者构建关注网络 (80% 聚焦头部机构 KOL, 60% 聚焦头部明星散户)
         for (BaseTrader follower : activePeers) {
-            // 关注 K_inst 家机构
-            List<BaseTrader> followedInst = sampleRandomNeighbors(activeInst, follower, instNeighborCount, rand);
+            List<BaseTrader> followedInst = sampleHubAndPoolNeighbors(
+                    topInstKols, activeInst, 0.80, follower, instNeighborCount, rand);
             instTopology.put(follower.traderId, followedInst);
 
-            // 关注 K_peer 位同伴
-            List<BaseTrader> followedPeers = sampleRandomNeighbors(activePeers, follower, peerNeighborCount, rand);
+            List<BaseTrader> followedPeers = sampleHubAndPoolNeighbors(
+                    topPeerKols, activePeers, 0.60, follower, peerNeighborCount, rand);
             peerTopology.put(follower.traderId, followedPeers);
         }
 
-        // 2. 为机构构建网络 (机构主要关注同行基本面机构, 或者互为参考)
+        // 2. 为机构构建网络 (机构主要关注同行头部基本面机构)
         for (BaseTrader inst : activeInst) {
-            List<BaseTrader> peerInst = sampleRandomNeighbors(activeInst, inst, Math.min(3, instNeighborCount), rand);
+            List<BaseTrader> peerInst = sampleHubAndPoolNeighbors(
+                    topInstKols, activeInst, 0.80, inst, Math.min(3, instNeighborCount), rand);
             instTopology.put(inst.traderId, peerInst);
             peerTopology.put(inst.traderId, Collections.emptyList());
         }
@@ -187,43 +218,10 @@ public class SocialNetwork {
         }
 
         // 1. 计算机构层权重 (数值稳定 Softmax + 显式下限 η)
-        double[] instWeights = new double[activeInst.size()];
-        if (hasInst) {
-            int kSize = activeInst.size();
-            double[] reputations = new double[kSize];
-            double maxRep = -Double.MAX_VALUE;
+        double[] instWeights = computeSoftmaxWeights(activeInst);
 
-            for (int k = 0; k < kSize; k++) {
-                reputations[k] = activeInst.get(k).getReputationScore();
-                if (reputations[k] > maxRep) {
-                    maxRep = reputations[k];
-                }
-            }
-
-            // 稳定 Softmax 计算
-            double expSum = 0.0;
-            double[] expScores = new double[kSize];
-            double temp = Math.max(0.01, softmaxTemperature);
-
-            for (int k = 0; k < kSize; k++) {
-                expScores[k] = Math.exp((reputations[k] - maxRep) / temp);
-                expSum += expScores[k];
-            }
-
-            // 结合保底关注度下限 η
-            double floorPerInst = (kSize > 0) ? (minWeightFloor / kSize) : 0.0;
-            for (int k = 0; k < kSize; k++) {
-                double softmaxProb = (expSum > 0) ? (expScores[k] / expSum) : (1.0 / kSize);
-                instWeights[k] = (1.0 - minWeightFloor) * softmaxProb + floorPerInst;
-            }
-        }
-
-        // 2. 计算同伴层权重 (均分)
-        double[] peerWeights = new double[activePeers.size()];
-        if (hasPeer) {
-            double peerWeightEach = 1.0 / activePeers.size();
-            Arrays.fill(peerWeights, peerWeightEach);
-        }
+        // 2. 计算同伴层权重 (同样使用基于短期声誉的 Softmax，激活局部赢家通吃羊群共振)
+        double[] peerWeights = computeSoftmaxWeights(activePeers);
 
         // 3. 凸组合确定机构层与同伴层的全局权重 (比例 ρ)
         double rho = (hasInst && hasPeer) ? instInfluenceRatio : (hasInst ? 1.0 : 0.0);
@@ -243,7 +241,7 @@ public class SocialNetwork {
             BaseTrader peer = activePeers.get(p);
             double finalWeight = (1.0 - rho) * peerWeights[p];
             double rep = peer.getReputationScore();
-            double simCompatible = 0.50; // 同伴基准中性相似度
+            double simCompatible = Math.max(0.0, Math.min(1.0, (rep + 1.0) / 2.0));
             entries.add(new NeighborEntry(peer, false, rep, simCompatible, finalWeight));
         }
 
@@ -251,21 +249,66 @@ public class SocialNetwork {
         return entries;
     }
 
-    /**
-     * 辅助方法: 从候选池中抽取不含自我的 K 个随机邻居
-     */
-    private List<BaseTrader> sampleRandomNeighbors(List<BaseTrader> pool, BaseTrader self, int k, Random rand) {
-        List<BaseTrader> candidates = new ArrayList<>();
-        for (BaseTrader t : pool) {
-            if (t.traderId != self.traderId && t.isActive()) {
-                candidates.add(t);
+    private double[] computeSoftmaxWeights(List<BaseTrader> group) {
+        int kSize = group.size();
+        double[] weights = new double[kSize];
+        if (kSize == 0) return weights;
+
+        double[] reputations = new double[kSize];
+        double maxRep = -Double.MAX_VALUE;
+        for (int k = 0; k < kSize; k++) {
+            reputations[k] = group.get(k).getReputationScore();
+            if (reputations[k] > maxRep) {
+                maxRep = reputations[k];
             }
         }
-        if (candidates.size() <= k) {
-            return new ArrayList<>(candidates);
+
+        double expSum = 0.0;
+        double[] expScores = new double[kSize];
+        double temp = Math.max(0.01, softmaxTemperature);
+        for (int k = 0; k < kSize; k++) {
+            expScores[k] = Math.exp((reputations[k] - maxRep) / temp);
+            expSum += expScores[k];
         }
-        Collections.shuffle(candidates, rand);
-        return new ArrayList<>(candidates.subList(0, k));
+
+        double floorPerNode = minWeightFloor / kSize;
+        for (int k = 0; k < kSize; k++) {
+            double softmaxProb = (expSum > 0) ? (expScores[k] / expSum) : (1.0 / kSize);
+            weights[k] = (1.0 - minWeightFloor) * softmaxProb + floorPerNode;
+        }
+        return weights;
+    }
+
+    /**
+     * O(k) 邻居采样: 以 hubProb 概率从头部 KOL 中心抽取, 其余从全量活跃池均匀补齐, 避免 O(N^2) 全表洗牌
+     */
+    private List<BaseTrader> sampleHubAndPoolNeighbors(
+            List<BaseTrader> hubPool, List<BaseTrader> fullPool, double hubProb,
+            BaseTrader self, int k, MersenneTwisterFast rand) {
+        List<BaseTrader> selected = new ArrayList<>(k);
+        if (k <= 0 || fullPool.isEmpty()) return selected;
+
+        Set<Integer> seenIds = new LinkedHashSet<>(k * 2);
+        seenIds.add(self.traderId);
+
+        int maxAttempts = Math.max(k * 8, 32);
+        for (int attempt = 0; attempt < maxAttempts && selected.size() < k; attempt++) {
+            List<BaseTrader> src = (!hubPool.isEmpty() && rand.nextDouble() < hubProb) ? hubPool : fullPool;
+            BaseTrader cand = src.get(rand.nextInt(src.size()));
+            if (cand.isActive() && seenIds.add(cand.traderId)) {
+                selected.add(cand);
+            }
+        }
+
+        if (selected.size() < k && fullPool.size() <= Math.max(k * 4, 64)) {
+            for (BaseTrader cand : fullPool) {
+                if (selected.size() >= k) break;
+                if (cand.isActive() && seenIds.add(cand.traderId)) {
+                    selected.add(cand);
+                }
+            }
+        }
+        return selected;
     }
 
     /**

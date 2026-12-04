@@ -9,6 +9,8 @@ import {
   NStatistic,
   NSpin,
   NButton,
+  NSpace,
+  NSwitch,
   NTabs,
   NTabPane,
   NBreadcrumb,
@@ -22,12 +24,14 @@ import {
   GridComponent, 
   TooltipComponent, 
   LegendComponent,
-  DataZoomComponent 
+  DataZoomComponent,
+  MarkLineComponent
 } from 'echarts/components'
 import { useSimulationStore } from '@/stores/simulation'
 import { stockApi } from '@/services/api'
 import { useCancellableFetch } from '@/composables/useCancellableFetch'
 import { formatAxisNumber } from '@/utils/format'
+import { buildSingleSimEventMarkLine } from '@/utils/eventMarkers'
 
 // Register ECharts components
 use([
@@ -38,7 +42,8 @@ use([
   GridComponent, 
   TooltipComponent, 
   LegendComponent,
-  DataZoomComponent
+  DataZoomComponent,
+  MarkLineComponent
 ])
 
 const route = useRoute()
@@ -49,6 +54,7 @@ const stockId = computed(() => route.params.stockId as string)
 
 // Data
 const { loading, data: stockData, fetch: fetchStock } = useCancellableFetch<any>()
+const showEvents = ref(true)
 
 // K-line chart option
 const klineOption = computed(() => {
@@ -57,11 +63,12 @@ const klineOption = computed(() => {
   const data = stockData.value.history
   const days = data.map((d: any) => d.day)
   const ohlc = data.map((d: any) => [d.open, d.close, d.low, d.high])
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
   
   return {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
-    grid: { left: '12px', right: '16px', top: '10%', bottom: '15%', containLabel: true },
+    grid: { left: '12px', right: '16px', top: '12%', bottom: '15%', containLabel: true },
     xAxis: { type: 'category', data: days },
     yAxis: { 
       scale: true, 
@@ -80,7 +87,8 @@ const klineOption = computed(() => {
         color0: '#ef5350',
         borderColor: '#26a69a',
         borderColor0: '#ef5350'
-      }
+      },
+      markLine
     }]
   }
 })
@@ -90,12 +98,14 @@ const valuationOption = computed(() => {
   if (!stockData.value?.history) return {}
   
   const data = stockData.value.history
+  const days = data.map((d: any) => d.day)
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
   return {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
-    legend: { data: ['PE (TTM)', 'PB Ratio'], textStyle: { color: '#888' } },
-    grid: { left: '12px', right: '16px', top: '15%', bottom: '10%', containLabel: true },
-    xAxis: { type: 'category', data: data.map((d: any) => d.day) },
+    legend: { data: ['PE TTM', 'PB Ratio'], textStyle: { color: '#888' } },
+    grid: { left: '12px', right: '16px', top: '18%', bottom: '10%', containLabel: true },
+    xAxis: { type: 'category', data: days },
     yAxis: [
       { 
         type: 'value', 
@@ -112,10 +122,11 @@ const valuationOption = computed(() => {
     ],
     series: [
       {
-        name: 'PE (TTM)',
+        name: 'PE TTM',
         type: 'line',
         data: data.map((d: any) => d.peTtm),
-        itemStyle: { color: '#ffa726' }
+        itemStyle: { color: '#ffa726' },
+        markLine
       },
       {
         name: 'PB Ratio',
@@ -134,12 +145,14 @@ const liquidityOption = computed(() => {
   if (!stockData.value?.history) return {}
   
   const data = stockData.value.history
+  const days = data.map((d: any) => d.day)
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
   return {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
     legend: { data: ['Volume', 'Turnover Rate'], textStyle: { color: '#888' } },
-    grid: { left: '12px', right: '16px', top: '15%', bottom: '10%', containLabel: true },
-    xAxis: { type: 'category', data: data.map((d: any) => d.day) },
+    grid: { left: '12px', right: '16px', top: '18%', bottom: '10%', containLabel: true },
+    xAxis: { type: 'category', data: days },
     yAxis: [
       { 
         type: 'value', 
@@ -159,7 +172,8 @@ const liquidityOption = computed(() => {
         name: 'Volume',
         type: 'bar',
         data: data.map((d: any) => d.volume),
-        itemStyle: { color: 'rgba(100, 149, 237, 0.5)' }
+        itemStyle: { color: 'rgba(100, 149, 237, 0.5)' },
+        markLine
       },
       {
         name: 'Turnover Rate',
@@ -177,11 +191,13 @@ const mcapOption = computed(() => {
   if (!stockData.value?.history) return {}
   
   const data = stockData.value.history
+  const days = data.map((d: any) => d.day)
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
   return {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
-    grid: { left: '12px', right: '16px', top: '10%', bottom: '10%', containLabel: true },
-    xAxis: { type: 'category', data: data.map((d: any) => d.day) },
+    grid: { left: '12px', right: '16px', top: '12%', bottom: '10%', containLabel: true },
+    xAxis: { type: 'category', data: days },
     yAxis: { 
       type: 'value', 
       splitLine: { lineStyle: { color: '#333' } },
@@ -191,7 +207,8 @@ const mcapOption = computed(() => {
       type: 'line',
       data: data.map((d: any) => d.totalMarketCap),
       areaStyle: { color: 'rgba(100, 149, 237, 0.3)' },
-      itemStyle: { color: '#6495ed' }
+      itemStyle: { color: '#6495ed' },
+      markLine
     }]
   }
 })
@@ -289,7 +306,7 @@ onMounted(() => {
           <NGridItem>
             <NCard>
               <NStatistic 
-                label="PE (TTM)" 
+                label="PE TTM" 
                 :value="stockData?.currentMetrics?.peTtm?.toFixed(2) || '-'"
               />
             </NCard>
@@ -330,16 +347,22 @@ onMounted(() => {
         
         <!-- K-line Chart -->
         <NCard title="Price Chart" style="margin-bottom: 24px">
+          <template #header-extra>
+            <NSpace align="center" size="small">
+              <span style="font-size: 12px; opacity: 0.75;">Show Events</span>
+              <NSwitch v-model:value="showEvents" size="small" />
+            </NSpace>
+          </template>
           <VChart :option="klineOption" style="height: 350px" autoresize />
         </NCard>
         
         <!-- Indicator Tabs -->
         <NCard style="margin-bottom: 24px">
           <NTabs type="line">
-            <NTabPane name="valuation" tab="Valuation (PE/PB)">
+            <NTabPane name="valuation" tab="Valuation">
               <VChart :option="valuationOption" style="height: 250px" autoresize />
             </NTabPane>
-            <NTabPane name="liquidity" tab="Liquidity (Vol/Turnover)">
+            <NTabPane name="liquidity" tab="Liquidity">
               <VChart :option="liquidityOption" style="height: 250px" autoresize />
             </NTabPane>
             <NTabPane name="mcap" tab="Market Cap">

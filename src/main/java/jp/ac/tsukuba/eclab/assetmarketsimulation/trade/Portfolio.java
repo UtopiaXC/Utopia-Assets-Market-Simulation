@@ -2,7 +2,7 @@ package jp.ac.tsukuba.eclab.assetmarketsimulation.trade;
 
 import jp.ac.tsukuba.eclab.assetmarketsimulation.market.Sector;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.market.Stock;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 public class Portfolio {
@@ -16,13 +16,13 @@ public class Portfolio {
     private int settlementDays = 1;
 
     // 浮点数容差
-    private static final double EPSILON = 1e-9;
+    private static final double EPSILON = 1e-4;
 
     public Portfolio(double initialCash) {
         this.cash = initialCash;
         this.reservedCash = 0.0;
         this.borrowedCash = 0.0;
-        this.positions = new HashMap<>();
+        this.positions = new LinkedHashMap<>();
     }
 
     public void setSettlementDays(int days) {

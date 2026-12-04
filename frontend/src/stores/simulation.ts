@@ -11,12 +11,47 @@ export interface SimulationFile {
     days?: number
 }
 
+export interface SimulationEventItem {
+    eventId?: string
+    id?: number
+    day: number
+    eventType: string
+    eventCategory?: string
+    subtype?: string
+    source?: string
+    value?: number
+    magnitude?: number
+    halfLifeDays?: number
+    targetSector?: string
+    targetTraderId?: number
+    dayReturn?: number
+    threshold?: number
+    description?: string
+    executed?: boolean
+    status?: string
+    [key: string]: any
+}
+
+export interface SimulationMetaInfo {
+    id?: number
+    seed?: number
+    startTime?: string
+    scenarioName?: string
+    numStocks?: number
+    numAgents?: number
+    simulationDays?: number
+    stepsPerDay?: number
+}
+
 export const useSimulationStore = defineStore('simulation', () => {
     // State
     const simulations = ref<SimulationFile[]>([])
     const currentSimulation = ref<string | null>(null)
     const currentDay = ref<number>(1)
     const totalDays = ref<number>(100)
+    const simulationMeta = ref<SimulationMetaInfo | null>(null)
+    const simulationConfig = ref<Record<string, any> | null>(null)
+    const simulationEvents = ref<SimulationEventItem[]>([])
     const loading = ref<boolean>(false)
     const error = ref<string | null>(null)
 
@@ -27,6 +62,10 @@ export const useSimulationStore = defineStore('simulation', () => {
         if (!currentSimulation.value) return null
         return simulations.value.find(s => s.name === currentSimulation.value)
     })
+
+    const executedEvents = computed(() =>
+        simulationEvents.value.filter(e => e.executed !== false)
+    )
 
     // Actions
     async function fetchSimulations() {
@@ -52,10 +91,34 @@ export const useSimulationStore = defineStore('simulation', () => {
         try {
             currentSimulation.value = fileName
 
-            // Get total days
-            const daysData = await marketApi.getTotalDays(fileName) as unknown as { totalDays: number }
-            totalDays.value = daysData.totalDays || 100
+            // Get total days and full simulation metadata/config/events
+            const [daysRes, infoRes] = await Promise.allSettled([
+                marketApi.getTotalDays(fileName),
+                simulationApi.getSimulationInfo(fileName)
+            ])
+
+            if (daysRes.status === 'fulfilled') {
+                const daysData = daysRes.value as unknown as { totalDays: number }
+                totalDays.value = daysData.totalDays || 100
+            } else {
+                totalDays.value = 100
+            }
             currentDay.value = 1
+
+            if (infoRes.status === 'fulfilled') {
+                const infoData = infoRes.value as unknown as {
+                    meta?: SimulationMetaInfo | null
+                    config?: Record<string, any> | null
+                    events?: SimulationEventItem[]
+                }
+                simulationMeta.value = infoData.meta || null
+                simulationConfig.value = infoData.config || null
+                simulationEvents.value = infoData.events || []
+            } else {
+                simulationMeta.value = null
+                simulationConfig.value = null
+                simulationEvents.value = []
+            }
         } catch (e: any) {
             if (axios.isCancel(e)) {
                 return
@@ -78,6 +141,9 @@ export const useSimulationStore = defineStore('simulation', () => {
         currentSimulation.value = null
         currentDay.value = 1
         totalDays.value = 100
+        simulationMeta.value = null
+        simulationConfig.value = null
+        simulationEvents.value = []
     }
 
     async function switchToSimulation(fileName: string) {
@@ -96,11 +162,15 @@ export const useSimulationStore = defineStore('simulation', () => {
         currentSimulation,
         currentDay,
         totalDays,
+        simulationMeta,
+        simulationConfig,
+        simulationEvents,
         loading,
         error,
         // Getters
         isConnected,
         currentSimulationInfo,
+        executedEvents,
         // Actions
         fetchSimulations,
         selectSimulation,

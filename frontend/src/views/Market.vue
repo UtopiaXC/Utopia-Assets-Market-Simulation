@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, computed } from 'vue'
+import { ref, watch, onMounted, computed, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { 
   NCard, 
@@ -9,7 +9,8 @@ import {
   NStatistic,
   NSpin,
   NSpace,
-  NButton
+  NButton,
+  NSwitch
 } from 'naive-ui'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
@@ -19,12 +20,15 @@ import {
   GridComponent, 
   TooltipComponent, 
   LegendComponent,
-  DataZoomComponent 
+  DataZoomComponent,
+  MarkLineComponent
 } from 'echarts/components'
 import { useSimulationStore } from '@/stores/simulation'
 import { marketApi } from '@/services/api'
 import { useCancellableFetch } from '@/composables/useCancellableFetch'
 import { formatAxisNumber } from '@/utils/format'
+import { buildSingleSimEventMarkLine } from '@/utils/eventMarkers'
+import SimulationMetaPanel from '@/components/SimulationMetaPanel.vue'
 
 // Register ECharts components
 use([
@@ -35,7 +39,8 @@ use([
   GridComponent, 
   TooltipComponent, 
   LegendComponent,
-  DataZoomComponent
+  DataZoomComponent,
+  MarkLineComponent
 ])
 
 const router = useRouter()
@@ -43,6 +48,7 @@ const store = useSimulationStore()
 
 // Data
 const { loading, data: marketData, fetch: fetchMarket } = useCancellableFetch<any>()
+const showEvents = ref(true)
 
 // K-line chart option
 const klineOption = computed(() => {
@@ -52,6 +58,12 @@ const klineOption = computed(() => {
   const days = data.map((d: any) => d.day)
   const ohlc = data.map((d: any) => [d.open, d.close, d.low, d.high])
   const volumes = data.map((d: any) => d.volume)
+  const topMarkLine = showEvents.value
+    ? buildSingleSimEventMarkLine(store.executedEvents, days, true)
+    : undefined
+  const bottomMarkLine = showEvents.value
+    ? buildSingleSimEventMarkLine(store.executedEvents, days, false)
+    : undefined
   
   return {
     backgroundColor: 'transparent',
@@ -64,7 +76,7 @@ const klineOption = computed(() => {
       textStyle: { color: '#888' }
     },
     grid: [
-      { left: '12px', right: '16px', top: '10%', height: '55%', containLabel: true },
+      { left: '12px', right: '16px', top: '12%', height: '53%', containLabel: true },
       { left: '12px', right: '16px', top: '72%', height: '18%', containLabel: true }
     ],
     xAxis: [
@@ -89,7 +101,8 @@ const klineOption = computed(() => {
           color0: '#ef5350',
           borderColor: '#26a69a',
           borderColor0: '#ef5350'
-        }
+        },
+        markLine: topMarkLine
       },
       {
         name: 'Volume',
@@ -97,7 +110,8 @@ const klineOption = computed(() => {
         xAxisIndex: 1,
         yAxisIndex: 1,
         data: volumes,
-        itemStyle: { color: 'rgba(100, 149, 237, 0.5)' }
+        itemStyle: { color: 'rgba(100, 149, 237, 0.5)' },
+        markLine: bottomMarkLine
       }
     ]
   }
@@ -146,8 +160,6 @@ const topStocksColumns = [
     }
   }
 ]
-
-import { h } from 'vue'
 
 function formatLargeNumber(n: number): string {
   if (n === null || n === undefined) return '-'
@@ -233,8 +245,21 @@ onMounted(() => {
           </NGridItem>
         </NGrid>
         
+        <!-- Saved Run Metadata, Configuration & Events -->
+        <SimulationMetaPanel
+          :meta="store.simulationMeta"
+          :config="store.simulationConfig"
+          :events="store.simulationEvents"
+        />
+
         <!-- K-line Chart -->
         <NCard title="Market Index Trend" style="margin-bottom: 24px">
+          <template #header-extra>
+            <NSpace align="center" size="small">
+              <span style="font-size: 12px; opacity: 0.75;">Show Events</span>
+              <NSwitch v-model:value="showEvents" size="small" />
+            </NSpace>
+          </template>
           <VChart 
             :option="klineOption" 
             style="height: 450px" 
@@ -243,7 +268,7 @@ onMounted(() => {
         </NCard>
         
         <!-- Top Active Stocks -->
-        <NCard title="Top 10 Active Stocks (by Turnover)">
+        <NCard title="Top 10 Active Stocks">
           <NDataTable
             :columns="topStocksColumns"
             :data="marketData?.topActiveStocks || []"

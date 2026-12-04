@@ -1,12 +1,15 @@
 package jp.ac.tsukuba.eclab.assetmarketsimulation.data;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.StockMarketSim;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.control.SimulationConfig;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.entity.*;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.mapper.*;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.market.Market;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.market.Sector;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.market.Stock;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.scenario.SimulationEvent;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.trade.Position;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.trade.model.ValuationService;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.trade.trader.BaseTrader;
@@ -60,7 +63,7 @@ public class SimulationDataLogger implements Steppable {
     private final List<TradeRecordEntity> tradeBuffer = Collections.synchronizedList(new ArrayList<>());
 
     // Event buffer
-    private final List<String[]> eventBuffer = Collections.synchronizedList(new ArrayList<>());
+    private final List<EventLogEntity> eventBuffer = Collections.synchronizedList(new ArrayList<>());
 
     private String dbPath;
 
@@ -124,16 +127,38 @@ public class SimulationDataLogger implements Steppable {
      * - Agents (static attributes only)
      */
     private void logStaticData() {
-        // 1. Simulation metadata
+        // 1. Simulation metadata & full run configuration
+        SimulationConfig effectiveConfig = (sim.getSimulationConfig() != null)
+                ? sim.getSimulationConfig()
+                : SimulationConfig.fromDefaults();
+        String scenarioName = (sim.getScenario() != null && sim.getScenario().getName() != null)
+                ? sim.getScenario().getName()
+                : (effectiveConfig.getScenarioName() != null ? effectiveConfig.getScenarioName() : "DefaultScenario");
+        String configJson = null;
+        try {
+            Map<String, Object> configMap = jsonMapper.convertValue(
+                    effectiveConfig, new TypeReference<LinkedHashMap<String, Object>>() {});
+            configMap.put("seed", sim.seed());
+            configMap.put("scenarioName", scenarioName);
+            configMap.put("numStocks", stocks.size());
+            configMap.put("totalAgents", traders.size());
+            configMap.put("simulationDays", sim.simulationDays);
+            configMap.put("stepsPerDay", market.STEPS_PER_DAY);
+            configJson = jsonMapper.writeValueAsString(configMap);
+        } catch (Exception e) {
+            System.err.println("Failed to serialize configJson: " + e.getMessage());
+        }
+
         SimulationMetaMapper metaMapper = batchSession.getMapper(SimulationMetaMapper.class);
         SimulationMeta meta = new SimulationMeta();
         meta.setSeed(sim.seed());
         meta.setStartTime(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
-        meta.setScenarioName("default");
+        meta.setScenarioName(scenarioName);
         meta.setNumStocks(stocks.size());
         meta.setNumAgents(traders.size());
         meta.setSimulationDays(sim.simulationDays);
         meta.setStepsPerDay(market.STEPS_PER_DAY);
+        meta.setConfigJson(configJson);
         metaMapper.insert(meta);
 
         // 2. Sectors
@@ -213,7 +238,80 @@ public class SimulationDataLogger implements Steppable {
      * Log an event (circuit breaker, margin call, etc.)
      */
     public void logEvent(String eventType, int day, String description) {
-        eventBuffer.add(new String[]{eventType, String.valueOf(day), description});
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("eventCategory", "CIRCUIT_BREAKER".equals(eventType) ? "CIRCUIT_BREAKER" : eventType);
+        params.put("executed", true);
+        params.put("status", "EXECUTED");
+        String eventId = "SYS_" + eventType + "_D" + day + "_" + UUID.randomUUID().toString().substring(0, 8);
+        logEvent(eventId, eventType, day, "SYSTEM", params, description);
+    }
+
+    /**
+     * Log a structured event with deterministic ID, source, and JSON parameters.
+     */
+    public void logEvent(String eventId, String eventType, int day, String source,
+                         Map<String, Object> parameters, String description) {
+        EventLogEntity entity = new EventLogEntity();
+        entity.setEventId((eventId != null && !eventId.isBlank())
+                ? eventId
+                : UUID.randomUUID().toString().substring(0, 8));
+        entity.setEventType(eventType);
+        entity.setDay(day);
+        entity.setSource((source != null && !source.isBlank()) ? source : "SYSTEM");
+        entity.setDescription(description);
+        if (parameters != null && !parameters.isEmpty()) {
+            try {
+                entity.setParametersJson(jsonMapper.writeValueAsString(parameters));
+            } catch (Exception e) {
+                System.err.println("Failed to serialize event parameters: " + e.getMessage());
+            }
+        }
+        eventBuffer.add(entity);
+    }
+
+    private EventLogEntity buildScheduledEventEntity(SimulationEvent event, String source) {
+        EventLogEntity entity = new EventLogEntity();
+        String normalizedSource = (source != null && !source.isBlank()) ? source : "MANUAL";
+        String eventCategory = event.getEventType();
+        String dbEventType = "POLICY".equals(eventCategory)
+                ? "POLICY_CHANGE"
+                : ("SHOCK".equals(eventCategory) ? "MARKET_SHOCK" : eventCategory);
+        entity.setEventId("SCHED_" + normalizedSource + "_" + eventCategory + "_" + event.getId() + "_D" + event.getTargetDay());
+        entity.setDay(event.getTargetDay());
+        entity.setEventType(dbEventType);
+        entity.setSource(normalizedSource);
+        entity.setDescription(event.getDescription());
+
+        Map<String, Object> params = new LinkedHashMap<>(event.toMap());
+        params.put("eventCategory", eventCategory);
+        params.put("source", normalizedSource);
+        try {
+            entity.setParametersJson(jsonMapper.writeValueAsString(params));
+        } catch (Exception e) {
+            System.err.println("Failed to serialize scheduled event parameters: " + e.getMessage());
+        }
+        return entity;
+    }
+
+    public void upsertScheduledEvent(SimulationEvent event, String source) {
+        if (event == null) return;
+        eventBuffer.add(buildScheduledEventEntity(event, source));
+    }
+
+    public void syncScheduledEvents() {
+        if (batchSession == null || sim == null) return;
+        try {
+            EventLogMapper mapper = batchSession.getMapper(EventLogMapper.class);
+            for (SimulationEvent e : sim.getScenarioEvents()) {
+                mapper.insert(buildScheduledEventEntity(e, "SCENARIO"));
+            }
+            for (SimulationEvent e : sim.getManualEvents()) {
+                mapper.insert(buildScheduledEventEntity(e, "MANUAL"));
+            }
+            batchSession.commit();
+        } catch (Exception e) {
+            System.err.println("Failed to sync scheduled events: " + e.getMessage());
+        }
     }
 
     /**
@@ -371,8 +469,8 @@ public class SimulationDataLogger implements Steppable {
 
     private void logAgentTypeDaily(int day) {
         AgentTypeDailyMapper mapper = batchSession.getMapper(AgentTypeDailyMapper.class);
-        Map<String, double[]> stats = new HashMap<>(); // [totalAssets, sumRisk, cash, stockVal, savings]
-        Map<String, int[]> counts = new HashMap<>();   // [activeCount, totalCount]
+        Map<String, double[]> stats = new LinkedHashMap<>(); // [totalAssets, sumRisk, cash, stockVal, savings]
+        Map<String, int[]> counts = new LinkedHashMap<>();   // [activeCount, totalCount]
 
         for (int i = 0; i < traders.size(); i++) {
             Object obj = traders.get(i);
@@ -482,20 +580,14 @@ public class SimulationDataLogger implements Steppable {
 
 
     private void flushEventBuffer() {
-        if (eventBuffer.isEmpty()) return;
+        if (eventBuffer.isEmpty() || batchSession == null) return;
         EventLogMapper mapper = batchSession.getMapper(EventLogMapper.class);
-        List<String[]> events;
+        List<EventLogEntity> events;
         synchronized (eventBuffer) {
             events = new ArrayList<>(eventBuffer);
             eventBuffer.clear();
         }
-        for (String[] event : events) {
-            EventLogEntity entity = new EventLogEntity();
-            entity.setEventId(UUID.randomUUID().toString().substring(0, 8));
-            entity.setEventType(event[0]);
-            entity.setDay(Integer.parseInt(event[1]));
-            entity.setDescription(event[2]);
-            entity.setSource("SYSTEM");
+        for (EventLogEntity entity : events) {
             mapper.insert(entity);
         }
     }
@@ -507,7 +599,7 @@ public class SimulationDataLogger implements Steppable {
             if (!(obj instanceof BaseTrader t)) continue;
             if (!t.isActive()) continue;
 
-            Map<String, Double> holdings = new HashMap<>();
+            Map<String, Double> holdings = new LinkedHashMap<>();
             for (Map.Entry<Stock, Position> entry : t.portfolio.getPositions().entrySet()) {
                 if (entry.getValue().totalQuantity > 0) {
                     // Use stock index as key
@@ -538,15 +630,15 @@ public class SimulationDataLogger implements Steppable {
             if (!(obj instanceof BaseTrader t)) continue;
             if (!t.isActive()) continue;
 
-            Map<String, Double> currentHoldings = new HashMap<>();
+            Map<String, Double> currentHoldings = new LinkedHashMap<>();
             for (Map.Entry<Stock, Position> entry : t.portfolio.getPositions().entrySet()) {
                 int stockIdx = findStockIndex(entry.getKey());
                 currentHoldings.put(String.valueOf(stockIdx), entry.getValue().totalQuantity);
             }
 
-            Map<String, Double> prevHoldings = previousHoldings.getOrDefault(t.traderId, new HashMap<>());
+            Map<String, Double> prevHoldings = previousHoldings.getOrDefault(t.traderId, Collections.emptyMap());
 
-            Set<String> allStockKeys = new HashSet<>(currentHoldings.keySet());
+            Set<String> allStockKeys = new LinkedHashSet<>(currentHoldings.keySet());
             allStockKeys.addAll(prevHoldings.keySet());
 
             for (String stockKey : allStockKeys) {
@@ -577,6 +669,10 @@ public class SimulationDataLogger implements Steppable {
     public void close() {
         try {
             if (batchSession != null) {
+                try {
+                    flushEventBuffer();
+                    syncScheduledEvents();
+                } catch (Exception ignored) {}
                 batchSession.commit();
                 batchSession.close();
                 batchSession = null;

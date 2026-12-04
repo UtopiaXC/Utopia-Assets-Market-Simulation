@@ -126,6 +126,10 @@ export const controlApi = {
 
     // Lifecycle
     start: (config?: any) => api.post('/control/start', config || {}),
+    startBatch: (payload: { config: any, repeatCount: number, seedMode: string, baseName: string }) =>
+        api.post('/control/start/batch', payload),
+    startQueue: (payload: { jobs: any[] }) =>
+        api.post('/control/start/queue', payload),
     pause: () => api.post('/control/pause'),
     resume: () => api.post('/control/resume'),
     stop: () => api.post('/control/stop'),
@@ -143,6 +147,7 @@ export const controlApi = {
 
     // Policy Event & Market Shock Injection & Query
     getEvents: (signal?: AbortSignal) => api.get('/control/events', { signal }),
+    clearEvents: () => api.post('/control/events/clear'),
     injectPolicyEvent: (day: number, policyType: string, value: number, description?: string) =>
         api.post('/control/policy/inject', { day, policyType, value, description }),
     injectMarketShock: (params: {
@@ -158,8 +163,8 @@ export const controlApi = {
 
 // Validation API
 export const validationApi = {
-    getStylizedFacts: (dbFile: string, stockId?: number, signal?: AbortSignal) =>
-        api.get(`/simulations/${dbFile}/validation`, { params: { stockId }, signal })
+    getStylizedFacts: (dbFile: string, stockId?: number, warmupDays: number = 0, signal?: AbortSignal) =>
+        api.get(`/simulations/${dbFile}/validation`, { params: { stockId, warmupDays }, signal })
 }
 
 export default api

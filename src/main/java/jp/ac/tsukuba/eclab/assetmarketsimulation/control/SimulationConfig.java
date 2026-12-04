@@ -30,6 +30,10 @@ public class SimulationConfig {
     private double institutionalCapitalRatio = Config.AGENT_INSTITUTIONAL_CAPITAL_RATIO;
     private double retailSubRatio = Config.AGENT_RETAIL_SUB_RATIO;
     private double noiseSubRatio = Config.AGENT_NOISE_SUB_RATIO;
+    private double retailCapitalSubRatio = Config.AGENT_RETAIL_CAPITAL_SUB_RATIO;
+    private double instInvestRatio = Config.AGENT_INSTITUTIONAL_INVEST_RATIO;
+    private double retailInvestRatio = Config.AGENT_RETAIL_INVEST_RATIO;
+    private double noiseInvestRatio = Config.AGENT_NOISE_INVEST_RATIO;
     private double agentMutationRate = Config.AGENT_MUTATION_RATE;
     private double agentMutationStdDev = Config.AGENT_MUTATION_STDDEV;
 
@@ -63,6 +67,8 @@ public class SimulationConfig {
     private int valLookbackDaysInst = Config.VALUATION_LOOKBACK_DAYS_INST;
     private int valTradeIntervalMinInst = Config.AGENT_INSTITUTIONAL_TRADE_INTERVAL_MIN_DAYS;
     private int valTradeIntervalMaxInst = Config.AGENT_INSTITUTIONAL_TRADE_INTERVAL_MAX_DAYS;
+    private double valDailyScanRatioInst = Config.AGENT_INSTITUTIONAL_DAILY_SCAN_RATIO;
+    private double valMaxConcentrationInst = Config.AGENT_INSTITUTIONAL_MAX_CONCENTRATION;
 
     // 散户交易者 (Retail)
     private double valFundWeightRetail = Config.VALUATION_FUND_WEIGHT_RETAIL;
@@ -72,6 +78,8 @@ public class SimulationConfig {
     private int valLookbackDaysRetail = Config.VALUATION_LOOKBACK_DAYS_RETAIL;
     private int valTradeIntervalMinRetail = Config.AGENT_RETAIL_TRADE_INTERVAL_MIN_DAYS;
     private int valTradeIntervalMaxRetail = Config.AGENT_RETAIL_TRADE_INTERVAL_MAX_DAYS;
+    private double valDailyScanRatioRetail = Config.AGENT_RETAIL_DAILY_SCAN_RATIO;
+    private double valMaxConcentrationRetail = Config.AGENT_RETAIL_MAX_CONCENTRATION;
 
     // 噪声交易者 (Noise)
     private double valFundWeightNoise = Config.VALUATION_FUND_WEIGHT_NOISE;
@@ -81,6 +89,8 @@ public class SimulationConfig {
     private int valLookbackDaysNoise = Config.VALUATION_LOOKBACK_DAYS_NOISE;
     private int valTradeIntervalMinNoise = Config.AGENT_NOISE_TRADE_INTERVAL_MIN_DAYS;
     private int valTradeIntervalMaxNoise = Config.AGENT_NOISE_TRADE_INTERVAL_MAX_DAYS;
+    private double valDailyScanRatioNoise = Config.AGENT_NOISE_DAILY_SCAN_RATIO;
+    private double valMaxConcentrationNoise = Config.AGENT_NOISE_MAX_CONCENTRATION;
 
     // ============ 8. 社交网络与信誉评级 ============
     private int socialTopK = Config.SOCIAL_TOP_K_NEIGHBORS;
@@ -101,7 +111,7 @@ public class SimulationConfig {
     private boolean logHoldingsDelta = true;
     private boolean logAgentDaily = true;
     private int logSampleInterval = 1;
-    private int holdingsSnapshotInterval = 10;
+    private int holdingsSnapshotInterval = 50;
 
     public SimulationConfig() {
     }
@@ -158,6 +168,18 @@ public class SimulationConfig {
 
     public double getNoiseSubRatio() { return noiseSubRatio; }
     public void setNoiseSubRatio(double noiseSubRatio) { this.noiseSubRatio = noiseSubRatio; }
+
+    public double getRetailCapitalSubRatio() { return retailCapitalSubRatio; }
+    public void setRetailCapitalSubRatio(double retailCapitalSubRatio) { this.retailCapitalSubRatio = retailCapitalSubRatio; }
+
+    public double getInstInvestRatio() { return instInvestRatio; }
+    public void setInstInvestRatio(double instInvestRatio) { this.instInvestRatio = instInvestRatio; }
+
+    public double getRetailInvestRatio() { return retailInvestRatio; }
+    public void setRetailInvestRatio(double retailInvestRatio) { this.retailInvestRatio = retailInvestRatio; }
+
+    public double getNoiseInvestRatio() { return noiseInvestRatio; }
+    public void setNoiseInvestRatio(double noiseInvestRatio) { this.noiseInvestRatio = noiseInvestRatio; }
 
     public double getAgentMutationRate() { return agentMutationRate; }
     public void setAgentMutationRate(double agentMutationRate) { this.agentMutationRate = agentMutationRate; }
@@ -272,6 +294,24 @@ public class SimulationConfig {
 
     public int getValTradeIntervalMaxNoise() { return valTradeIntervalMaxNoise; }
     public void setValTradeIntervalMaxNoise(int valTradeIntervalMaxNoise) { this.valTradeIntervalMaxNoise = valTradeIntervalMaxNoise; }
+
+    public double getValDailyScanRatioInst() { return valDailyScanRatioInst; }
+    public void setValDailyScanRatioInst(double valDailyScanRatioInst) { this.valDailyScanRatioInst = valDailyScanRatioInst; }
+
+    public double getValMaxConcentrationInst() { return valMaxConcentrationInst; }
+    public void setValMaxConcentrationInst(double valMaxConcentrationInst) { this.valMaxConcentrationInst = valMaxConcentrationInst; }
+
+    public double getValDailyScanRatioRetail() { return valDailyScanRatioRetail; }
+    public void setValDailyScanRatioRetail(double valDailyScanRatioRetail) { this.valDailyScanRatioRetail = valDailyScanRatioRetail; }
+
+    public double getValMaxConcentrationRetail() { return valMaxConcentrationRetail; }
+    public void setValMaxConcentrationRetail(double valMaxConcentrationRetail) { this.valMaxConcentrationRetail = valMaxConcentrationRetail; }
+
+    public double getValDailyScanRatioNoise() { return valDailyScanRatioNoise; }
+    public void setValDailyScanRatioNoise(double valDailyScanRatioNoise) { this.valDailyScanRatioNoise = valDailyScanRatioNoise; }
+
+    public double getValMaxConcentrationNoise() { return valMaxConcentrationNoise; }
+    public void setValMaxConcentrationNoise(double valMaxConcentrationNoise) { this.valMaxConcentrationNoise = valMaxConcentrationNoise; }
 
     public int getSocialTopK() { return socialTopK; }
     public void setSocialTopK(int socialTopK) { this.socialTopK = socialTopK; }

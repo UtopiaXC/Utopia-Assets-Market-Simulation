@@ -24,4 +24,6 @@ public interface SimulationEvent extends Steppable {
     boolean isExecuted();
 
     Map<String, Object> toMap();
+
+    SimulationEvent cloneFresh();
 }

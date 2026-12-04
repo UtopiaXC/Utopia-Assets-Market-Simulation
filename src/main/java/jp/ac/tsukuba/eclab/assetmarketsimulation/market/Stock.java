@@ -4,7 +4,7 @@ import jp.ac.tsukuba.eclab.assetmarketsimulation.Config;
 import sim.engine.SimState;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.Objects;
 
 public class Stock {
 
@@ -43,7 +43,7 @@ public class Stock {
     private final double retainedEarningsRatio;
 
     public Stock(int id) {
-        this(id, null);
+        this(id, new ec.util.MersenneTwisterFast(id + 1L));
     }
 
     public Stock(int id, ec.util.MersenneTwisterFast rand) {
@@ -74,9 +74,10 @@ public class Stock {
             this.earningsGrowth = Config.STOCK_FUNDAMENTALS_GROWTH_RATE_MIN + rand.nextDouble() * (Config.STOCK_FUNDAMENTALS_GROWTH_RATE_MAX - Config.STOCK_FUNDAMENTALS_GROWTH_RATE_MIN);
             this.beta = Config.STOCK_FUNDAMENTALS_BETA_MIN + rand.nextDouble() * (Config.STOCK_FUNDAMENTALS_BETA_MAX - Config.STOCK_FUNDAMENTALS_BETA_MIN);
         } else {
-            this.sector = Sector.values()[ThreadLocalRandom.current().nextInt(Sector.values().length)];
-            this.earningsGrowth = ThreadLocalRandom.current().nextDouble(Config.STOCK_FUNDAMENTALS_GROWTH_RATE_MIN, Config.STOCK_FUNDAMENTALS_GROWTH_RATE_MAX);
-            this.beta = ThreadLocalRandom.current().nextDouble(Config.STOCK_FUNDAMENTALS_BETA_MIN, Config.STOCK_FUNDAMENTALS_BETA_MAX);
+            ec.util.MersenneTwisterFast fallback = new ec.util.MersenneTwisterFast(id + 1L);
+            this.sector = Sector.values()[fallback.nextInt(Sector.values().length)];
+            this.earningsGrowth = Config.STOCK_FUNDAMENTALS_GROWTH_RATE_MIN + fallback.nextDouble() * (Config.STOCK_FUNDAMENTALS_GROWTH_RATE_MAX - Config.STOCK_FUNDAMENTALS_GROWTH_RATE_MIN);
+            this.beta = Config.STOCK_FUNDAMENTALS_BETA_MIN + fallback.nextDouble() * (Config.STOCK_FUNDAMENTALS_BETA_MAX - Config.STOCK_FUNDAMENTALS_BETA_MIN);
         }
         this.quarterlyGrowthRate = this.earningsGrowth / 4.0;
         this.epsVolatility = Config.STOCK_FUNDAMENTALS_EPS_VOLATILITY;
@@ -168,5 +169,10 @@ public class Stock {
         }
         this.high52w = Collections.max(priceHistory52w);
         this.low52w = Collections.min(priceHistory52w);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hashCode(stockId);
     }
 }

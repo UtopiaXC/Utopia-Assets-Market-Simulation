@@ -30,12 +30,13 @@ public class SimulationSession {
 
     // Speed control
     private volatile double speedMultiplier = 1.0;
-    private volatile int baseStepDelayMs = 50; // Base delay per step
+    private volatile int baseStepDelayMs = 0; // Base delay per step
 
     // Progress tracking
     private volatile int currentDay = 0;
     private volatile long currentStep = 0;
     private volatile int activeAgents = 0;
+    private volatile int totalAgents = 0;
     private volatile double marketIndex = 0;
     private volatile String lastError = null;
 
@@ -45,6 +46,7 @@ public class SimulationSession {
         this.seed = (config != null && config.getSeed() != null && config.getSeed() != 0L)
                 ? config.getSeed()
                 : System.currentTimeMillis();
+        this.totalAgents = config != null ? config.getTotalAgents() : 0;
         this.createdAt = Instant.now();
     }
 
@@ -52,6 +54,7 @@ public class SimulationSession {
         this.sessionId = UUID.randomUUID().toString().substring(0, 8);
         this.config = config;
         this.seed = (seed != 0L) ? seed : ((config != null && config.getSeed() != null && config.getSeed() != 0L) ? config.getSeed() : System.currentTimeMillis());
+        this.totalAgents = config != null ? config.getTotalAgents() : 0;
         this.createdAt = Instant.now();
     }
 
@@ -92,6 +95,10 @@ public class SimulationSession {
         return activeAgents;
     }
 
+    public int getTotalAgents() {
+        return totalAgents;
+    }
+
     public double getMarketIndex() {
         return marketIndex;
     }
@@ -126,7 +133,7 @@ public class SimulationSession {
     }
 
     public void setBaseStepDelayMs(int delayMs) {
-        this.baseStepDelayMs = Math.max(1, delayMs);
+        this.baseStepDelayMs = Math.max(0, delayMs);
     }
 
     // ============ State Transitions ============
@@ -166,9 +173,14 @@ public class SimulationSession {
     }
 
     public void updateProgress(int day, long step, int agents, double index) {
+        updateProgress(day, step, agents, this.totalAgents, index);
+    }
+
+    public void updateProgress(int day, long step, int agents, int totalAgents, double index) {
         this.currentDay = day;
         this.currentStep = step;
         this.activeAgents = agents;
+        this.totalAgents = totalAgents;
         this.marketIndex = index;
     }
 
@@ -192,8 +204,20 @@ public class SimulationSession {
     }
 
     // ============ DTO for API ============
-    // ============ DTO for API ============
     public SessionStatus toStatus() {
+        return toStatus(false, 0, 0, null, 0, 0, null);
+    }
+
+    public SessionStatus toStatus(boolean batchRunning, int batchCurrentRun, int batchTotalRuns, String batchBaseName) {
+        return toStatus(batchRunning, batchCurrentRun, batchTotalRuns, batchBaseName, 0, 0, null);
+    }
+
+    public SessionStatus toStatus(
+            boolean batchRunning, int batchCurrentRun, int batchTotalRuns, String batchBaseName,
+            int queueCurrentIndex, int queueTotalJobs, String queueCurrentName) {
+        int resolvedTotalAgents = totalAgents > 0 ? totalAgents : (config != null ? config.getTotalAgents() : 0);
+        double socialPoolRatio = config != null ? config.getSocialPoolRatio() : 1.0;
+        double indexBase = config != null ? config.getIndexBase() : 3000.0;
         return new SessionStatus(
                 sessionId,
                 config != null ? config.getSimulationName() : null,
@@ -207,7 +231,18 @@ public class SimulationSession {
                 lastError,
                 (config != null && config.getStepsPerDay() > 0) ? (int) (currentStep % config.getStepsPerDay()) : 0,
                 config != null ? config.getStepsPerDay() : 0,
-                seed);
+                seed,
+                resolvedTotalAgents,
+                socialPoolRatio,
+                indexBase,
+                getEffectiveDelay(),
+                batchRunning,
+                batchCurrentRun,
+                batchTotalRuns,
+                batchBaseName,
+                queueCurrentIndex,
+                queueTotalJobs,
+                queueCurrentName);
     }
 
     public record SessionStatus(
@@ -223,6 +258,17 @@ public class SimulationSession {
             String lastError,
             int currentStepInDay,
             int totalStepsPerDay,
-            long seed) {
+            long seed,
+            int totalAgents,
+            double socialPoolRatio,
+            double indexBase,
+            int effectiveDelayMs,
+            boolean batchRunning,
+            int batchCurrentRun,
+            int batchTotalRuns,
+            String batchBaseName,
+            int queueCurrentIndex,
+            int queueTotalJobs,
+            String queueCurrentName) {
     }
 }

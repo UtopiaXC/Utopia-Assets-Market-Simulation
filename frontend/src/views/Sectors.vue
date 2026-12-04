@@ -4,7 +4,9 @@ import {
   NCard, 
   NGrid, 
   NGridItem, 
-  NSpin
+  NSpin,
+  NSpace,
+  NSwitch
 } from 'naive-ui'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
@@ -13,12 +15,14 @@ import { LineChart } from 'echarts/charts'
 import { 
   GridComponent, 
   TooltipComponent, 
-  LegendComponent 
+  LegendComponent,
+  MarkLineComponent
 } from 'echarts/components'
 import { useSimulationStore } from '@/stores/simulation'
 import { sectorApi } from '@/services/api'
 import { useCancellableFetch } from '@/composables/useCancellableFetch'
 import { formatAxisNumber } from '@/utils/format'
+import { buildSingleSimEventMarkLine } from '@/utils/eventMarkers'
 
 // Register ECharts components
 use([
@@ -26,13 +30,15 @@ use([
   LineChart,
   GridComponent, 
   TooltipComponent, 
-  LegendComponent
+  LegendComponent,
+  MarkLineComponent
 ])
 
 const store = useSimulationStore()
 
 // Data
 const { loading, data: sectorData, fetch: fetchSectors } = useCancellableFetch<any>()
+const showEvents = ref(true)
 
 // Sector colors
 const sectorColors = [
@@ -46,7 +52,8 @@ const marketCapOption = computed(() => {
   
   const data = sectorData.value.marketCapHistory
   const sectors = [...new Set(data.map((d: any) => d.sector))]
-  const days = [...new Set(data.map((d: any) => d.day))].sort((a, b) => a - b)
+  const days = [...new Set(data.map((d: any) => d.day))].sort((a: any, b: any) => a - b) as number[]
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
   
   return {
     backgroundColor: 'transparent',
@@ -58,7 +65,7 @@ const marketCapOption = computed(() => {
       type: 'scroll',
       bottom: 0
     },
-    grid: { left: '12px', right: '16px', top: '10%', bottom: '15%', containLabel: true },
+    grid: { left: '12px', right: '16px', top: '12%', bottom: '15%', containLabel: true },
     xAxis: { type: 'category', data: days },
     yAxis: { 
       type: 'value', 
@@ -72,7 +79,8 @@ const marketCapOption = computed(() => {
         const point = data.find((d: any) => d.day === day && d.sector === sector)
         return point?.value || 0
       }),
-      itemStyle: { color: sectorColors[idx % sectorColors.length] }
+      itemStyle: { color: sectorColors[idx % sectorColors.length] },
+      markLine: idx === 0 ? markLine : undefined
     }))
   }
 })
@@ -83,7 +91,8 @@ const peOption = computed(() => {
   
   const data = sectorData.value.peHistory
   const sectors = [...new Set(data.map((d: any) => d.sector))]
-  const days = [...new Set(data.map((d: any) => d.day))].sort((a, b) => a - b)
+  const days = [...new Set(data.map((d: any) => d.day))].sort((a: any, b: any) => a - b) as number[]
+  const markLine = showEvents.value ? buildSingleSimEventMarkLine(store.executedEvents, days, true) : undefined
   
   return {
     backgroundColor: 'transparent',
@@ -95,7 +104,7 @@ const peOption = computed(() => {
       type: 'scroll',
       bottom: 0
     },
-    grid: { left: '12px', right: '16px', top: '10%', bottom: '15%', containLabel: true },
+    grid: { left: '12px', right: '16px', top: '12%', bottom: '15%', containLabel: true },
     xAxis: { type: 'category', data: days },
     yAxis: { 
       type: 'value', 
@@ -109,7 +118,8 @@ const peOption = computed(() => {
         const point = data.find((d: any) => d.day === day && d.sector === sector)
         return point?.value || 0
       }),
-      itemStyle: { color: sectorColors[idx % sectorColors.length] }
+      itemStyle: { color: sectorColors[idx % sectorColors.length] },
+      markLine: idx === 0 ? markLine : undefined
     }))
   }
 })
@@ -137,7 +147,13 @@ onMounted(() => {
 
 <template>
   <div>
-    <h1 style="margin-bottom: 24px">Sector Analysis</h1>
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px;">
+      <h1 style="margin: 0">Sector Analysis</h1>
+      <NSpace v-if="store.isConnected" align="center" size="small">
+        <span style="font-size: 13px; opacity: 0.75;">Show Events</span>
+        <NSwitch v-model:value="showEvents" size="small" />
+      </NSpace>
+    </div>
     
     <template v-if="!store.isConnected">
       <NCard>
