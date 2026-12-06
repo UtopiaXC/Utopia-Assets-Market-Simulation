@@ -82,6 +82,14 @@ public class SimulationController {
                         metaMap.put("numAgents", meta.getNumAgents());
                         metaMap.put("simulationDays", meta.getSimulationDays());
                         metaMap.put("stepsPerDay", meta.getStepsPerDay());
+                        metaMap.put("endTime", meta.getEndTime());
+                        metaMap.put("durationMs", meta.getDurationMs());
+                        metaMap.put("processCpuTimeMs", meta.getProcessCpuTimeMs());
+                        metaMap.put("peakCpuLoad", meta.getPeakCpuLoad());
+                        metaMap.put("avgCpuLoad", meta.getAvgCpuLoad());
+                        metaMap.put("peakHeapMemoryMb", meta.getPeakHeapMemoryMb());
+                        metaMap.put("peakProcessMemoryMb", meta.getPeakProcessMemoryMb());
+                        metaMap.put("availableProcessors", meta.getAvailableProcessors());
 
                         if (meta.getConfigJson() != null && !meta.getConfigJson().isBlank()) {
                             try {

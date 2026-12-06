@@ -10,6 +10,14 @@ public class SimulationMeta {
     private Integer simulationDays;
     private Integer stepsPerDay;
     private String configJson;
+    private String endTime;
+    private Long durationMs;
+    private Long processCpuTimeMs;
+    private Double peakCpuLoad;
+    private Double avgCpuLoad;
+    private Double peakHeapMemoryMb;
+    private Double peakProcessMemoryMb;
+    private Integer availableProcessors;
 
     public Integer getId() { return id; }
     public void setId(Integer id) { this.id = id; }
@@ -29,4 +37,20 @@ public class SimulationMeta {
     public void setStepsPerDay(Integer stepsPerDay) { this.stepsPerDay = stepsPerDay; }
     public String getConfigJson() { return configJson; }
     public void setConfigJson(String configJson) { this.configJson = configJson; }
+    public String getEndTime() { return endTime; }
+    public void setEndTime(String endTime) { this.endTime = endTime; }
+    public Long getDurationMs() { return durationMs; }
+    public void setDurationMs(Long durationMs) { this.durationMs = durationMs; }
+    public Long getProcessCpuTimeMs() { return processCpuTimeMs; }
+    public void setProcessCpuTimeMs(Long processCpuTimeMs) { this.processCpuTimeMs = processCpuTimeMs; }
+    public Double getPeakCpuLoad() { return peakCpuLoad; }
+    public void setPeakCpuLoad(Double peakCpuLoad) { this.peakCpuLoad = peakCpuLoad; }
+    public Double getAvgCpuLoad() { return avgCpuLoad; }
+    public void setAvgCpuLoad(Double avgCpuLoad) { this.avgCpuLoad = avgCpuLoad; }
+    public Double getPeakHeapMemoryMb() { return peakHeapMemoryMb; }
+    public void setPeakHeapMemoryMb(Double peakHeapMemoryMb) { this.peakHeapMemoryMb = peakHeapMemoryMb; }
+    public Double getPeakProcessMemoryMb() { return peakProcessMemoryMb; }
+    public void setPeakProcessMemoryMb(Double peakProcessMemoryMb) { this.peakProcessMemoryMb = peakProcessMemoryMb; }
+    public Integer getAvailableProcessors() { return availableProcessors; }
+    public void setAvailableProcessors(Integer availableProcessors) { this.availableProcessors = availableProcessors; }
 }

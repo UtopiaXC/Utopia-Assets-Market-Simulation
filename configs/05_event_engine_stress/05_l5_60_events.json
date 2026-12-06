@@ -1,0 +1,601 @@
+{
+  "version": "2.0",
+  "exportedAt": "2026-12-06T00:00:00.000Z",
+  "simulationName": "Boundary_05_L5_60Events",
+  "selectedPresetId": "default",
+  "stepDelay": 0,
+  "config": {
+    "seed": 1024,
+    "simulationName": "Boundary_05_L5_60Events",
+    "scenarioName": "DefaultScenario",
+    "numStocks": 20,
+    "simulationDays": 360,
+    "stepsPerDay": 22,
+    "indexBase": 3000,
+    "stepDelay": 0,
+    "totalCapitalPool": 2000000000.0,
+    "totalAgents": 2000,
+    "socialPoolRatio": 1.0,
+    "institutionalRatio": 0.05,
+    "institutionalCapitalRatio": 0.5,
+    "retailSubRatio": 0.58,
+    "noiseSubRatio": 0.42,
+    "retailCapitalSubRatio": 0.6,
+    "instInvestRatio": 0.8,
+    "retailInvestRatio": 0.5,
+    "noiseInvestRatio": 0.6,
+    "agentMutationRate": 0.01,
+    "agentMutationStdDev": 0.05,
+    "priceLimitRatio": 0.1,
+    "circuitBreakerThreshold": 0.0,
+    "maxLeverageRatio": 2.0,
+    "settlementDays": 1,
+    "leverageMarginCallRatio": 1.3,
+    "leverageInterestRateDaily": 0.0003,
+    "leverageRequestProb": 0.05,
+    "pbMultiplier": 1.5,
+    "peMultiplier": 25.0,
+    "sectorBonusTech": 1.3,
+    "sectorBonusHealthcare": 1.2,
+    "sectorBonusConsumer": 1.1,
+    "sectorBonusFinance": 0.9,
+    "sectorBonusIndustry": 1.0,
+    "sectorBonusEnergy": 1.0,
+    "valFundWeightInst": 0.8,
+    "valSocialWeightInst": 0.1,
+    "valTrendWeightInst": 0.1,
+    "valNoiseStdDevInst": 0.015,
+    "valLookbackDaysInst": 20,
+    "valTradeIntervalMinInst": 5,
+    "valTradeIntervalMaxInst": 9,
+    "valDailyScanRatioInst": 0.12,
+    "valMaxConcentrationInst": 0.15,
+    "valFundWeightRetail": 0.5,
+    "valSocialWeightRetail": 0.25,
+    "valTrendWeightRetail": 0.25,
+    "valNoiseStdDevRetail": 0.03,
+    "valLookbackDaysRetail": 10,
+    "valTradeIntervalMinRetail": 2,
+    "valTradeIntervalMaxRetail": 4,
+    "valDailyScanRatioRetail": 0.05,
+    "valMaxConcentrationRetail": 0.3,
+    "valFundWeightNoise": 0.1,
+    "valSocialWeightNoise": 0.3,
+    "valTrendWeightNoise": 0.6,
+    "valNoiseStdDevNoise": 0.06,
+    "valLookbackDaysNoise": 5,
+    "valTradeIntervalMinNoise": 1,
+    "valTradeIntervalMaxNoise": 2,
+    "valDailyScanRatioNoise": 0.1,
+    "valMaxConcentrationNoise": 0.3,
+    "socialTopK": 5,
+    "socialInstNeighborsCount": 3,
+    "socialPeerNeighborsCount": 3,
+    "socialInstInfluenceRatio": 0.45,
+    "socialSoftmaxTemperature": 0.06,
+    "socialMinWeightFloor": 0.05,
+    "socialAlphaEmaLambda": 0.75,
+    "socialVarianceEmaLambda": 0.75,
+    "socialReputationWarmupDays": 3,
+    "socialReputationScaleKappa": 1.0,
+    "socialSensitivityBeta": 0.75,
+    "socialRebuildInterval": 30,
+    "logTrades": false,
+    "logHoldingsDelta": false,
+    "logAgentDaily": true,
+    "logSampleInterval": 1,
+    "holdingsSnapshotInterval": 50
+  },
+  "manualEvents": [
+    {
+      "eventType": "POLICY",
+      "day": 10,
+      "policyType": "PRICE_LIMIT",
+      "value": 0.05,
+      "description": "Storm #1: PRICE_LIMIT -> 0.05"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 15,
+      "shockType": "SENTIMENT_CRASH",
+      "magnitude": 0.3,
+      "halfLifeDays": 5,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #2: SENTIMENT_CRASH (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 21,
+      "policyType": "CIRCUIT_BREAKER",
+      "value": 0.05,
+      "description": "Storm #3: CIRCUIT_BREAKER -> 0.05"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 27,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "TECH",
+      "targetTraderId": -1,
+      "description": "Storm #4: RATING_DOWNGRADE (TECH)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 32,
+      "policyType": "LEVERAGE",
+      "value": 3.0,
+      "description": "Storm #5: LEVERAGE -> 3.0"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 38,
+      "shockType": "LIQUIDITY_SQUEEZE",
+      "magnitude": 0.45,
+      "halfLifeDays": 7,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #6: LIQUIDITY_SQUEEZE (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 44,
+      "policyType": "SETTLEMENT",
+      "value": 0.0,
+      "description": "Storm #7: SETTLEMENT -> 0.0"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 49,
+      "shockType": "CAPITAL_INJECTION",
+      "magnitude": 0.25,
+      "halfLifeDays": 3,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #8: CAPITAL_INJECTION (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 55,
+      "policyType": "BENCHMARK_RATE",
+      "value": 0.05,
+      "description": "Storm #9: BENCHMARK_RATE -> 0.05"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 61,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "FINANCE",
+      "targetTraderId": -1,
+      "description": "Storm #10: RATING_DOWNGRADE (FINANCE)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 66,
+      "policyType": "REQUIRED_RESERVE_RATIO",
+      "value": 0.2,
+      "description": "Storm #11: REQUIRED_RESERVE_RATIO -> 0.2"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 72,
+      "shockType": "SENTIMENT_CRASH",
+      "magnitude": 0.3,
+      "halfLifeDays": 5,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #12: SENTIMENT_CRASH (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 78,
+      "policyType": "STAMP_DUTY",
+      "value": 0.003,
+      "description": "Storm #13: STAMP_DUTY -> 0.003"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 83,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "TECH",
+      "targetTraderId": -1,
+      "description": "Storm #14: RATING_DOWNGRADE (TECH)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 89,
+      "policyType": "CAPITAL_GAINS_TAX",
+      "value": 0.2,
+      "description": "Storm #15: CAPITAL_GAINS_TAX -> 0.2"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 95,
+      "shockType": "LIQUIDITY_SQUEEZE",
+      "magnitude": 0.45,
+      "halfLifeDays": 7,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #16: LIQUIDITY_SQUEEZE (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 100,
+      "policyType": "DIVIDEND_TAX",
+      "value": 0.2,
+      "description": "Storm #17: DIVIDEND_TAX -> 0.2"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 106,
+      "shockType": "CAPITAL_INJECTION",
+      "magnitude": 0.25,
+      "halfLifeDays": 3,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #18: CAPITAL_INJECTION (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 112,
+      "policyType": "DISCLOSURE_PERIOD",
+      "value": 30.0,
+      "description": "Storm #19: DISCLOSURE_PERIOD -> 30.0"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 117,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "FINANCE",
+      "targetTraderId": -1,
+      "description": "Storm #20: RATING_DOWNGRADE (FINANCE)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 123,
+      "policyType": "OPINION_CENSORSHIP",
+      "value": 0.7,
+      "description": "Storm #21: OPINION_CENSORSHIP -> 0.7"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 129,
+      "shockType": "SENTIMENT_CRASH",
+      "magnitude": 0.3,
+      "halfLifeDays": 5,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #22: SENTIMENT_CRASH (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 134,
+      "policyType": "PRICE_LIMIT",
+      "value": 0.1,
+      "description": "Storm #23: PRICE_LIMIT -> 0.1"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 140,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "TECH",
+      "targetTraderId": -1,
+      "description": "Storm #24: RATING_DOWNGRADE (TECH)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 146,
+      "policyType": "CIRCUIT_BREAKER",
+      "value": 0.0,
+      "description": "Storm #25: CIRCUIT_BREAKER -> 0.0"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 151,
+      "shockType": "LIQUIDITY_SQUEEZE",
+      "magnitude": 0.45,
+      "halfLifeDays": 7,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #26: LIQUIDITY_SQUEEZE (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 157,
+      "policyType": "LEVERAGE",
+      "value": 1.5,
+      "description": "Storm #27: LEVERAGE -> 1.5"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 163,
+      "shockType": "CAPITAL_INJECTION",
+      "magnitude": 0.25,
+      "halfLifeDays": 3,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #28: CAPITAL_INJECTION (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 168,
+      "policyType": "SETTLEMENT",
+      "value": 1.0,
+      "description": "Storm #29: SETTLEMENT -> 1.0"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 174,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "FINANCE",
+      "targetTraderId": -1,
+      "description": "Storm #30: RATING_DOWNGRADE (FINANCE)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 180,
+      "policyType": "BENCHMARK_RATE",
+      "value": 0.02,
+      "description": "Storm #31: BENCHMARK_RATE -> 0.02"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 185,
+      "shockType": "SENTIMENT_CRASH",
+      "magnitude": 0.3,
+      "halfLifeDays": 5,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #32: SENTIMENT_CRASH (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 191,
+      "policyType": "REQUIRED_RESERVE_RATIO",
+      "value": 0.05,
+      "description": "Storm #33: REQUIRED_RESERVE_RATIO -> 0.05"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 197,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "TECH",
+      "targetTraderId": -1,
+      "description": "Storm #34: RATING_DOWNGRADE (TECH)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 202,
+      "policyType": "STAMP_DUTY",
+      "value": 0.0005,
+      "description": "Storm #35: STAMP_DUTY -> 0.0005"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 208,
+      "shockType": "LIQUIDITY_SQUEEZE",
+      "magnitude": 0.45,
+      "halfLifeDays": 7,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #36: LIQUIDITY_SQUEEZE (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 214,
+      "policyType": "CAPITAL_GAINS_TAX",
+      "value": 0.0,
+      "description": "Storm #37: CAPITAL_GAINS_TAX -> 0.0"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 219,
+      "shockType": "CAPITAL_INJECTION",
+      "magnitude": 0.25,
+      "halfLifeDays": 3,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #38: CAPITAL_INJECTION (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 225,
+      "policyType": "DIVIDEND_TAX",
+      "value": 0.05,
+      "description": "Storm #39: DIVIDEND_TAX -> 0.05"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 231,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "FINANCE",
+      "targetTraderId": -1,
+      "description": "Storm #40: RATING_DOWNGRADE (FINANCE)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 236,
+      "policyType": "DISCLOSURE_PERIOD",
+      "value": 90.0,
+      "description": "Storm #41: DISCLOSURE_PERIOD -> 90.0"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 242,
+      "shockType": "SENTIMENT_CRASH",
+      "magnitude": 0.3,
+      "halfLifeDays": 5,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #42: SENTIMENT_CRASH (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 248,
+      "policyType": "OPINION_CENSORSHIP",
+      "value": 0.0,
+      "description": "Storm #43: OPINION_CENSORSHIP -> 0.0"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 253,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "TECH",
+      "targetTraderId": -1,
+      "description": "Storm #44: RATING_DOWNGRADE (TECH)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 259,
+      "policyType": "PRICE_LIMIT",
+      "value": 0.2,
+      "description": "Storm #45: PRICE_LIMIT -> 0.2"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 265,
+      "shockType": "LIQUIDITY_SQUEEZE",
+      "magnitude": 0.45,
+      "halfLifeDays": 7,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #46: LIQUIDITY_SQUEEZE (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 270,
+      "policyType": "CIRCUIT_BREAKER",
+      "value": 0.07,
+      "description": "Storm #47: CIRCUIT_BREAKER -> 0.07"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 276,
+      "shockType": "CAPITAL_INJECTION",
+      "magnitude": 0.25,
+      "halfLifeDays": 3,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #48: CAPITAL_INJECTION (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 282,
+      "policyType": "LEVERAGE",
+      "value": 5.0,
+      "description": "Storm #49: LEVERAGE -> 5.0"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 287,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "FINANCE",
+      "targetTraderId": -1,
+      "description": "Storm #50: RATING_DOWNGRADE (FINANCE)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 293,
+      "policyType": "SETTLEMENT",
+      "value": 2.0,
+      "description": "Storm #51: SETTLEMENT -> 2.0"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 299,
+      "shockType": "SENTIMENT_CRASH",
+      "magnitude": 0.3,
+      "halfLifeDays": 5,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #52: SENTIMENT_CRASH (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 304,
+      "policyType": "BENCHMARK_RATE",
+      "value": 0.08,
+      "description": "Storm #53: BENCHMARK_RATE -> 0.08"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 310,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "TECH",
+      "targetTraderId": -1,
+      "description": "Storm #54: RATING_DOWNGRADE (TECH)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 316,
+      "policyType": "REQUIRED_RESERVE_RATIO",
+      "value": 0.3,
+      "description": "Storm #55: REQUIRED_RESERVE_RATIO -> 0.3"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 321,
+      "shockType": "LIQUIDITY_SQUEEZE",
+      "magnitude": 0.45,
+      "halfLifeDays": 7,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #56: LIQUIDITY_SQUEEZE (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 327,
+      "policyType": "STAMP_DUTY",
+      "value": 0.002,
+      "description": "Storm #57: STAMP_DUTY -> 0.002"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 333,
+      "shockType": "CAPITAL_INJECTION",
+      "magnitude": 0.25,
+      "halfLifeDays": 3,
+      "targetSector": "ALL",
+      "targetTraderId": -1,
+      "description": "Storm #58: CAPITAL_INJECTION (ALL)"
+    },
+    {
+      "eventType": "POLICY",
+      "day": 338,
+      "policyType": "CAPITAL_GAINS_TAX",
+      "value": 0.1,
+      "description": "Storm #59: CAPITAL_GAINS_TAX -> 0.1"
+    },
+    {
+      "eventType": "SHOCK",
+      "day": 344,
+      "shockType": "RATING_DOWNGRADE",
+      "magnitude": 0.35,
+      "halfLifeDays": 10,
+      "targetSector": "FINANCE",
+      "targetTraderId": -1,
+      "description": "Storm #60: RATING_DOWNGRADE (FINANCE)"
+    }
+  ]
+}

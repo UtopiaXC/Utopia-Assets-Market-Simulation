@@ -510,6 +510,16 @@ public class SimulationCalibrationTest {
                 assertEquals(30, meta.getNumAgents());
                 assertEquals(15, meta.getSimulationDays());
                 assertNotNull(meta.getConfigJson(), "config_json must be saved");
+                assertNotNull(meta.getEndTime(), "end_time must be recorded");
+                assertNotNull(meta.getDurationMs());
+                assertTrue(meta.getDurationMs() > 0, "Expected positive wall-clock durationMs");
+                assertNotNull(meta.getPeakHeapMemoryMb());
+                assertTrue(meta.getPeakHeapMemoryMb() > 0.0, "Expected positive per-process heap peak MB");
+                assertNotNull(meta.getPeakProcessMemoryMb());
+                assertTrue(meta.getPeakProcessMemoryMb() >= meta.getPeakHeapMemoryMb(),
+                        "Peak process memory should be >= peak heap memory");
+                assertNotNull(meta.getAvailableProcessors());
+                assertTrue(meta.getAvailableProcessors() >= 1);
 
                 SimulationConfig restored = mapper.readValue(meta.getConfigJson(), SimulationConfig.class);
                 assertEquals(0.08, restored.getPriceLimitRatio(), 1e-6);

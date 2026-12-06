@@ -153,6 +153,7 @@ public class DynamicSqlSessionManager {
                 schema.createIndexAgentTypeDailyDay();
                 schema.createIndexAgentTypeDailyType();
                 schema.createIndexAgentAssetDay();
+                schema.createIndexAgentAssetAgentDay();
                 schema.createIndexAgentAssetActive();
                 schema.createIndexTradeRecordDay();
                 schema.createIndexTradeRecordStock();

@@ -18,6 +18,9 @@ public class StylizedFactsDTO {
     // Leverage Effect metrics & plots
     public LeverageEffectResult leverageEffect;
 
+    // Fundamental Mean Reversion metrics & plots
+    public MeanReversionResult meanReversion;
+
     public static class StockOption {
         public int id;
         public String code;
@@ -172,5 +175,41 @@ public class StylizedFactsDTO {
         public List<Integer> eventHorizons;
         public List<Double> postDropProfile;
         public List<Double> postRiseProfile;
+    }
+
+    public static class MeanReversionResult {
+        public double meanDeviation;
+        public double stdDeviation;
+        public double maxAbsDeviation;
+        public double ar1Phi;
+        public double reversionSpeed;
+        public double adfStat;
+        public double adfCritical5Pct;
+        public double adfCritical10Pct;
+        public double halfLifeDays;
+        public double equilibriumBias;
+        public double convergenceRatio10d;
+        public int overvaluedEventCount;
+        public int undervaluedEventCount;
+        public double acfUpperBand;
+        public double acfLowerBand;
+        public boolean hasMeanReversion;
+        public String verdict;
+
+        public List<Integer> days;
+        public List<Double> priceSeries;
+        public List<Double> fundamentalSeries;
+        public List<Double> deviationSeries;
+
+        public List<Double[]> phaseScatterPoints;
+        public List<Double[]> phaseFitLine;
+
+        public List<Integer> acfLags;
+        public List<Double> deviationAcf;
+        public List<Double> theoreticalOuAcf;
+
+        public List<Integer> eventHorizons;
+        public List<Double> overvaluedProfile;
+        public List<Double> undervaluedProfile;
     }
 }

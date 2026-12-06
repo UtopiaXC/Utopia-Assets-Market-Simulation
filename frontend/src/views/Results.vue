@@ -34,6 +34,15 @@ const showRenameModal = ref(false)
 const renameValue = ref('')
 const currentRenameName = ref('')
 
+function fmtDurationMs(ms: any): string {
+  if (ms === null || ms === undefined || isNaN(Number(ms)) || Number(ms) <= 0) return '-'
+  const totalSec = Number(ms) / 1000
+  if (totalSec < 60) return `${totalSec.toFixed(2)} s`
+  const mins = Math.floor(totalSec / 60)
+  const secs = (totalSec % 60).toFixed(1)
+  return `${mins}m ${secs}s`
+}
+
 // Columns
 const columns = [
   { 
@@ -41,17 +50,45 @@ const columns = [
     key: 'name',
     sorter: 'default'
   },
+  {
+    title: 'Agents',
+    key: 'numAgents',
+    width: 100,
+    sorter: (row1: any, row2: any) => (row1.numAgents || 0) - (row2.numAgents || 0),
+    render: (row: any) => row.numAgents ? row.numAgents.toLocaleString() : '-'
+  },
   { 
     title: 'Days', 
     key: 'days',
-    width: 110,
+    width: 100,
     sorter: (row1: any, row2: any) => (row1.days || 0) - (row2.days || 0),
     render: (row: any) => `${row.days || 0} Days`
   },
   {
+    title: 'Duration',
+    key: 'durationMs',
+    width: 110,
+    sorter: (row1: any, row2: any) => (row1.durationMs || 0) - (row2.durationMs || 0),
+    render: (row: any) => fmtDurationMs(row.durationMs)
+  },
+  {
+    title: 'Peak CPU',
+    key: 'peakCpuLoad',
+    width: 105,
+    sorter: (row1: any, row2: any) => (row1.peakCpuLoad || 0) - (row2.peakCpuLoad || 0),
+    render: (row: any) => row.peakCpuLoad > 0 ? `${Number(row.peakCpuLoad).toFixed(1)}%` : '-'
+  },
+  {
+    title: 'Peak Mem',
+    key: 'peakProcessMemoryMb',
+    width: 115,
+    sorter: (row1: any, row2: any) => (row1.peakProcessMemoryMb || 0) - (row2.peakProcessMemoryMb || 0),
+    render: (row: any) => row.peakProcessMemoryMb > 0 ? `${Number(row.peakProcessMemoryMb).toFixed(1)} MB` : '-'
+  },
+  {
     title: 'DB Size',
     key: 'size',
-    width: 120,
+    width: 110,
     sorter: (row1: any, row2: any) => (row1.size || 0) - (row2.size || 0),
     render: (row: any) => formatFileSize(row.size || 0)
   },
@@ -89,7 +126,11 @@ async function loadResults() {
     const data = await simulationApi.listSimulations() as any[]
     simulationResults.value = data.map((sim: any) => ({
       name: sim.name,
+      numAgents: sim.numAgents ?? null,
       days: sim.days || 0,
+      durationMs: sim.durationMs ?? null,
+      peakCpuLoad: sim.peakCpuLoad ?? null,
+      peakProcessMemoryMb: sim.peakProcessMemoryMb ?? null,
       size: sim.size || 0,
       created: new Date(sim.lastModified).toLocaleString(),
       lastModified: sim.lastModified

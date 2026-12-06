@@ -47,7 +47,7 @@ use([
 ])
 
 const store = useSimulationStore()
-const activeModule = ref<'fat_tails' | 'volatility_clustering' | 'leverage_effect'>('fat_tails')
+const activeModule = ref<'fat_tails' | 'volatility_clustering' | 'leverage_effect' | 'mean_reversion'>('fat_tails')
 const selectedStockId = ref<number | null>(-1)
 const logScaleDensity = ref(true)
 const startDay = ref<number>(1)
@@ -65,7 +65,8 @@ const maxValidationDays = computed(() => {
 const moduleOptions = [
   { label: 'Fat Tails Validation', value: 'fat_tails' },
   { label: 'Volatility Clustering Validation', value: 'volatility_clustering' },
-  { label: 'Leverage Effect Validation', value: 'leverage_effect' }
+  { label: 'Leverage Effect Validation', value: 'leverage_effect' },
+  { label: 'Mean Reversion Validation', value: 'mean_reversion' }
 ]
 
 // Stock options for dropdown
@@ -1113,6 +1114,351 @@ const normalizedLeverageOption = computed(() => {
     ]
   }
 })
+
+// ==================== Part IV: Fundamental Mean Reversion Chart Options ====================
+// 1. Price vs Fundamental Value & Mispricing Deviation D_t
+const priceVsFundamentalOption = computed(() => {
+  const mr = validationData.value?.meanReversion
+  if (!mr || !mr.days || mr.days.length === 0) return {}
+
+  const devPct = (mr.deviationSeries || []).map((v: number) => Number((v * 100).toFixed(3)))
+
+  return {
+    backgroundColor: 'transparent',
+    title: {
+      text: 'Market Price vs Fundamental Value Anchor',
+      left: 10,
+      top: 10,
+      textStyle: { fontSize: 13, fontWeight: 'bold' }
+    },
+    tooltip: {
+      trigger: 'axis',
+      formatter: (params: any) => {
+        if (!params || params.length === 0) return ''
+        let html = `<strong>Day ${params[0].axisValue}</strong><br/>`
+        params.forEach((p: any) => {
+          if (p.seriesName === 'Deviation D_t') {
+            const val = Number(p.value)
+            const sign = val > 0 ? '+' : ''
+            html += `${p.seriesName}: ${sign}${val.toFixed(2)}%<br/>`
+          } else {
+            html += `${p.seriesName}: ${Number(p.value).toFixed(2)}<br/>`
+          }
+        })
+        return html
+      }
+    },
+    legend: {
+      data: ['Price P_t', 'Fundamental F_t', 'Deviation D_t'],
+      top: 12,
+      right: 15
+    },
+    grid: {
+      left: 55,
+      right: 55,
+      top: 55,
+      bottom: 65,
+      containLabel: true
+    },
+    dataZoom: [
+      { type: 'inside', xAxisIndex: 0 },
+      { type: 'slider', xAxisIndex: 0, height: 18, bottom: 10 }
+    ],
+    xAxis: {
+      type: 'category',
+      data: mr.days,
+      name: 'Trading Day',
+      nameLocation: 'middle',
+      nameGap: 24
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: 'Price / Value',
+        scale: true,
+        splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
+        axisLabel: { formatter: (v: number) => formatAxisNumber(v) }
+      },
+      {
+        type: 'value',
+        name: 'Deviation %',
+        scale: true,
+        splitLine: { show: false },
+        axisLabel: { formatter: (v: number) => `${v.toFixed(1)}%` }
+      }
+    ],
+    series: [
+      {
+        name: 'Price P_t',
+        type: 'line',
+        yAxisIndex: 0,
+        data: mr.priceSeries || [],
+        symbol: 'none',
+        lineStyle: { width: 2.0, color: '#2080f0' },
+        itemStyle: { color: '#2080f0' }
+      },
+      {
+        name: 'Fundamental F_t',
+        type: 'line',
+        yAxisIndex: 0,
+        data: mr.fundamentalSeries || [],
+        symbol: 'none',
+        lineStyle: { width: 2.0, type: 'dashed', color: '#f59e0b' },
+        itemStyle: { color: '#f59e0b' }
+      },
+      {
+        name: 'Deviation D_t',
+        type: 'line',
+        yAxisIndex: 1,
+        data: devPct,
+        symbol: 'none',
+        lineStyle: { width: 1.2, color: '#18a058' },
+        areaStyle: { color: 'rgba(24, 160, 88, 0.14)' },
+        itemStyle: { color: '#18a058' },
+        markLine: {
+          symbol: 'none',
+          lineStyle: { color: '#999', type: 'dashed' },
+          data: [{ yAxis: 0 }]
+        }
+      }
+    ]
+  }
+})
+
+// 2. Reversion Phase Diagram: ΔD_t vs D_{t-1} (Ornstein-Uhlenbeck / Dickey-Fuller Fit)
+const reversionPhaseOption = computed(() => {
+  const mr = validationData.value?.meanReversion
+  if (!mr || !mr.phaseScatterPoints || mr.phaseScatterPoints.length === 0) return {}
+
+  return {
+    backgroundColor: 'transparent',
+    title: {
+      text: 'Mean Reversion Phase Space',
+      left: 10,
+      top: 10,
+      textStyle: { fontSize: 13, fontWeight: 'bold' }
+    },
+    tooltip: {
+      trigger: 'item',
+      formatter: (params: any) => {
+        if (params.seriesType === 'scatter') {
+          return `Prev Deviation D_{t-1}: ${(params.value[0] * 100)?.toFixed(2)}%<br/>Daily Change ΔD_t: ${(params.value[1] * 100)?.toFixed(2)}%`
+        }
+        return ''
+      }
+    },
+    legend: {
+      data: ['Daily Transition', 'OU Linear Fit'],
+      top: 12,
+      right: 15
+    },
+    grid: {
+      left: 55,
+      right: 25,
+      top: 55,
+      bottom: 45,
+      containLabel: true
+    },
+    xAxis: {
+      type: 'value',
+      name: 'Lag Deviation D_{t-1}',
+      nameLocation: 'middle',
+      nameGap: 26,
+      splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
+      axisLabel: { formatter: (v: number) => `${(v * 100).toFixed(1)}%` }
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Change ΔD_t',
+      splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
+      axisLabel: { formatter: (v: number) => `${(v * 100).toFixed(1)}%` }
+    },
+    series: [
+      {
+        name: 'Daily Transition',
+        type: 'scatter',
+        data: mr.phaseScatterPoints,
+        symbolSize: 4,
+        itemStyle: { color: 'rgba(32, 128, 240, 0.45)' },
+        markLine: {
+          symbol: 'none',
+          lineStyle: { color: '#888', type: 'dashed', width: 1 },
+          data: [{ xAxis: 0 }, { yAxis: 0 }]
+        }
+      },
+      {
+        name: 'OU Linear Fit',
+        type: 'line',
+        data: mr.phaseFitLine || [],
+        symbol: 'none',
+        lineStyle: { width: 2.5, color: '#e03131' },
+        itemStyle: { color: '#e03131' }
+      }
+    ]
+  }
+})
+
+// 3. Deviation Autocorrelation Decay vs Theoretical AR(1) / OU Curve
+const deviationAcfOption = computed(() => {
+  const mr = validationData.value?.meanReversion
+  if (!mr || !mr.acfLags || mr.acfLags.length === 0) return {}
+
+  return {
+    backgroundColor: 'transparent',
+    title: {
+      text: 'Mispricing Autocorrelation Decay',
+      left: 10,
+      top: 10,
+      textStyle: { fontSize: 13, fontWeight: 'bold' }
+    },
+    tooltip: {
+      trigger: 'axis',
+      formatter: (params: any) => {
+        if (!params || params.length === 0) return ''
+        let html = `<strong>Lag k = ${params[0].axisValue}</strong><br/>`
+        params.forEach((p: any) => {
+          html += `${p.seriesName}: ${Number(p.value).toFixed(4)}<br/>`
+        })
+        return html
+      }
+    },
+    legend: {
+      data: ['Empirical ACF', 'Theoretical OU Decay'],
+      top: 12,
+      right: 15
+    },
+    grid: {
+      left: 55,
+      right: 25,
+      top: 55,
+      bottom: 45,
+      containLabel: true
+    },
+    xAxis: {
+      type: 'category',
+      name: 'Lag k (Days)',
+      nameLocation: 'middle',
+      nameGap: 26,
+      data: mr.acfLags
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Autocorrelation',
+      min: (val: any) => Math.min(-0.2, Math.floor(val.min * 10) / 10),
+      max: 1.0,
+      splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } }
+    },
+    series: [
+      {
+        name: 'Empirical ACF',
+        type: 'bar',
+        data: mr.deviationAcf || [],
+        itemStyle: { color: '#2080f0' },
+        markLine: {
+          symbol: 'none',
+          lineStyle: { type: 'dashed', color: '#888' },
+          data: [
+            { yAxis: mr.acfUpperBand ?? 0.1, name: '+95% CI' },
+            { yAxis: mr.acfLowerBand ?? -0.1, name: '-95% CI' },
+            { yAxis: 0, lineStyle: { color: '#aaa', type: 'solid' } }
+          ]
+        }
+      },
+      {
+        name: 'Theoretical OU Decay',
+        type: 'line',
+        data: mr.theoreticalOuAcf || [],
+        smooth: true,
+        symbolSize: 5,
+        lineStyle: { width: 2.2, color: '#f59e0b' },
+        itemStyle: { color: '#f59e0b' }
+      }
+    ]
+  }
+})
+
+// 4. Extreme Mispricing Post-Event Convergence Profile
+const mispricingConvergenceOption = computed(() => {
+  const mr = validationData.value?.meanReversion
+  if (!mr || !mr.eventHorizons || mr.eventHorizons.length === 0) return {}
+
+  const overPct = (mr.overvaluedProfile || []).map((v: number) => Number((v * 100).toFixed(3)))
+  const underPct = (mr.undervaluedProfile || []).map((v: number) => Number((v * 100).toFixed(3)))
+
+  return {
+    backgroundColor: 'transparent',
+    title: {
+      text: 'Extreme Mispricing Convergence Path',
+      left: 10,
+      top: 10,
+      textStyle: { fontSize: 13, fontWeight: 'bold' }
+    },
+    tooltip: {
+      trigger: 'axis',
+      formatter: (params: any) => {
+        if (!params || params.length === 0) return ''
+        let html = `<strong>Horizon Day +${params[0].axisValue}</strong><br/>`
+        params.forEach((p: any) => {
+          const val = Number(p.value)
+          const sign = val > 0 ? '+' : ''
+          html += `${p.seriesName}: ${sign}${val.toFixed(2)}%<br/>`
+        })
+        return html
+      }
+    },
+    legend: {
+      data: ['After Overvaluation', 'After Undervaluation'],
+      top: 12,
+      right: 15
+    },
+    grid: {
+      left: 55,
+      right: 25,
+      top: 55,
+      bottom: 45,
+      containLabel: true
+    },
+    xAxis: {
+      type: 'category',
+      name: 'Days After Mispricing Peak',
+      nameLocation: 'middle',
+      nameGap: 26,
+      data: mr.eventHorizons.map((h: number) => `+${h}`)
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Mean D_{t+h} %',
+      scale: true,
+      splitLine: { lineStyle: { type: 'dashed', opacity: 0.25 } },
+      axisLabel: { formatter: (v: number) => `${v.toFixed(1)}%` }
+    },
+    series: [
+      {
+        name: 'After Overvaluation',
+        type: 'line',
+        data: overPct,
+        smooth: true,
+        symbolSize: 6,
+        lineStyle: { width: 2.5, color: '#e03131' },
+        itemStyle: { color: '#e03131' }
+      },
+      {
+        name: 'After Undervaluation',
+        type: 'line',
+        data: underPct,
+        smooth: true,
+        symbolSize: 6,
+        lineStyle: { width: 2.5, color: '#18a058' },
+        itemStyle: { color: '#18a058' },
+        markLine: {
+          symbol: 'none',
+          lineStyle: { color: '#999', type: 'dashed' },
+          data: [{ yAxis: 0 }]
+        }
+      }
+    ]
+  }
+})
 </script>
 
 <template>
@@ -1478,6 +1824,101 @@ const normalizedLeverageOption = computed(() => {
             <NGridItem :span="12">
               <NCard :bordered="false" class="chart-card">
                 <VChart :option="normalizedLeverageOption" autoresize style="height: 380px; width: 100%;" />
+              </NCard>
+            </NGridItem>
+          </NGrid>
+        </template>
+
+        <!-- ==================== Part IV: Fundamental Mean Reversion ==================== -->
+        <template v-else-if="activeModule === 'mean_reversion'">
+          <NCard
+            :bordered="false"
+            class="stat-card"
+            title="Part IV: Fundamental Mean Reversion (Deviation D_t = (P_t - F_t) / F_t)"
+          >
+            <template #header-extra>
+              <NTag
+                :type="validationData?.meanReversion?.hasMeanReversion ? 'success' : 'warning'"
+                size="medium"
+                round
+              >
+                {{ validationData?.meanReversion?.hasMeanReversion ? 'Mean Reversion Confirmed' : 'No Significant Reversion' }}
+              </NTag>
+            </template>
+            <NGrid :cols="6" :x-gap="12" :y-gap="12">
+              <NGridItem>
+                <NStatistic label="ADF t-statistic">
+                  <template #default>
+                    <NText :type="validationData?.meanReversion?.adfStat < validationData?.meanReversion?.adfCritical5Pct ? 'success' : 'default'">
+                      {{ validationData?.meanReversion?.adfStat?.toFixed(3) ?? '-' }}
+                    </NText>
+                  </template>
+                </NStatistic>
+              </NGridItem>
+              <NGridItem>
+                <NStatistic label="AR(1) Persistence φ">
+                  <template #default>
+                    <NText :type="validationData?.meanReversion?.ar1Phi > 0 && validationData?.meanReversion?.ar1Phi < 1 ? 'success' : 'default'">
+                      {{ validationData?.meanReversion?.ar1Phi?.toFixed(4) ?? '-' }}
+                    </NText>
+                  </template>
+                </NStatistic>
+              </NGridItem>
+              <NGridItem>
+                <NStatistic label="Reversion Half-Life">
+                  {{ validationData?.meanReversion?.halfLifeDays >= 0 ? `${validationData.meanReversion.halfLifeDays.toFixed(1)} Days` : 'N/A' }}
+                </NStatistic>
+              </NGridItem>
+              <NGridItem>
+                <NStatistic label="Mean Deviation D_t">
+                  {{ validationData?.meanReversion?.meanDeviation !== undefined ? `${(validationData.meanReversion.meanDeviation * 100).toFixed(2)}%` : '-' }}
+                </NStatistic>
+              </NGridItem>
+              <NGridItem>
+                <NStatistic label="10d Convergence">
+                  <template #default>
+                    <NText :type="validationData?.meanReversion?.convergenceRatio10d > 0.15 ? 'success' : 'default'">
+                      {{ validationData?.meanReversion?.convergenceRatio10d !== undefined ? `${(validationData.meanReversion.convergenceRatio10d * 100).toFixed(1)}%` : '-' }}
+                    </NText>
+                  </template>
+                </NStatistic>
+              </NGridItem>
+              <NGridItem>
+                <NStatistic label="Reversion Speed -γ">
+                  {{ validationData?.meanReversion?.reversionSpeed?.toFixed(4) ?? '-' }}
+                </NStatistic>
+              </NGridItem>
+            </NGrid>
+            <NDivider style="margin: 12px 0;" />
+            <NAlert
+              :type="validationData?.meanReversion?.hasMeanReversion ? 'success' : 'info'"
+              :bordered="false"
+              size="small"
+            >
+              {{ validationData?.meanReversion?.verdict || 'Calculating statistics...' }}
+            </NAlert>
+          </NCard>
+
+          <!-- Mean Reversion 4 Visualizations (2x2 Grid) -->
+          <NGrid :cols="24" :x-gap="16" :y-gap="16" style="margin-top: 16px;">
+            <NGridItem :span="12">
+              <NCard :bordered="false" class="chart-card">
+                <VChart :option="priceVsFundamentalOption" autoresize style="height: 380px; width: 100%;" />
+              </NCard>
+            </NGridItem>
+            <NGridItem :span="12">
+              <NCard :bordered="false" class="chart-card">
+                <VChart :option="reversionPhaseOption" autoresize style="height: 380px; width: 100%;" />
+              </NCard>
+            </NGridItem>
+            <NGridItem :span="12">
+              <NCard :bordered="false" class="chart-card">
+                <VChart :option="deviationAcfOption" autoresize style="height: 380px; width: 100%;" />
+              </NCard>
+            </NGridItem>
+            <NGridItem :span="12">
+              <NCard :bordered="false" class="chart-card">
+                <VChart :option="mispricingConvergenceOption" autoresize style="height: 380px; width: 100%;" />
               </NCard>
             </NGridItem>
           </NGrid>

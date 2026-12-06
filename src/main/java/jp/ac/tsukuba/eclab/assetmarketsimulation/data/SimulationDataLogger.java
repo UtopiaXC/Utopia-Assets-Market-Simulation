@@ -68,6 +68,10 @@ public class SimulationDataLogger implements Steppable {
     // Per-agent leverage & lifecycle event buffer
     private final List<AgentEventEntity> agentEventBuffer = Collections.synchronizedList(new ArrayList<>());
 
+    // Per-process execution telemetry tracker (duration, process CPU load, process memory)
+    private final ProcessResourceTracker resourceTracker = new ProcessResourceTracker();
+    private Integer metaId = 1;
+
     private String dbPath;
 
     public SimulationDataLogger(long seed) {
@@ -113,6 +117,8 @@ public class SimulationDataLogger implements Steppable {
         this.traders = sim.traders;
         this.stocks = sim.stocks;
         this.market = sim.market;
+
+        this.resourceTracker.start();
 
         try {
             logStaticData();
@@ -163,6 +169,10 @@ public class SimulationDataLogger implements Steppable {
         meta.setStepsPerDay(market.STEPS_PER_DAY);
         meta.setConfigJson(configJson);
         metaMapper.insert(meta);
+        batchSession.flushStatements();
+        if (meta.getId() != null) {
+            this.metaId = meta.getId();
+        }
 
         // 2. Sectors
         SectorMapper sectorMapper = batchSession.getMapper(SectorMapper.class);
@@ -416,6 +426,9 @@ public class SimulationDataLogger implements Steppable {
                 logHoldingsDelta(day);
             }
         }
+
+        // Sample process CPU/memory telemetry
+        resourceTracker.sampleIfDue();
 
         // Commit batch
         batchSession.commit();
@@ -709,6 +722,7 @@ public class SimulationDataLogger implements Steppable {
     }
 
     public void close() {
+        ProcessResourceTracker.Snapshot telemetry = resourceTracker.stopAndSnapshot();
         try {
             if (batchSession != null) {
                 try {
@@ -716,10 +730,40 @@ public class SimulationDataLogger implements Steppable {
                     flushAgentEventBuffer();
                     syncScheduledEvents();
                 } catch (Exception ignored) {}
+
+                try {
+                    SimulationMetaMapper metaMapper = batchSession.getMapper(SimulationMetaMapper.class);
+                    SimulationMeta telemetryMeta = new SimulationMeta();
+                    telemetryMeta.setId(this.metaId != null ? this.metaId : 1);
+                    telemetryMeta.setEndTime(telemetry.endTime);
+                    telemetryMeta.setDurationMs(telemetry.durationMs);
+                    telemetryMeta.setProcessCpuTimeMs(telemetry.processCpuTimeMs);
+                    telemetryMeta.setPeakCpuLoad(telemetry.peakCpuLoad);
+                    telemetryMeta.setAvgCpuLoad(telemetry.avgCpuLoad);
+                    telemetryMeta.setPeakHeapMemoryMb(telemetry.peakHeapMemoryMb);
+                    telemetryMeta.setPeakProcessMemoryMb(telemetry.peakProcessMemoryMb);
+                    telemetryMeta.setAvailableProcessors(telemetry.availableProcessors);
+                    metaMapper.updateTelemetry(telemetryMeta);
+                } catch (Exception e) {
+                    System.err.println("Failed to persist simulation telemetry: " + e.getMessage());
+                }
+
                 batchSession.commit();
                 batchSession.close();
                 batchSession = null;
-                System.out.println("SimulationDataLogger closed: " + dbPath);
+
+                // Compact SQLite WAL into main .db file for clean standalone storage
+                if (sessionFactory != null) {
+                    try (SqlSession walSession = sessionFactory.openSession(true);
+                         java.sql.Statement stmt = walSession.getConnection().createStatement()) {
+                        stmt.execute("PRAGMA wal_checkpoint(TRUNCATE)");
+                    } catch (Exception ignored) {}
+                }
+
+                System.out.println("SimulationDataLogger closed: " + dbPath +
+                        String.format(Locale.US, " [duration=%dms, peakCPU=%.1f%%, peakHeap=%.1fMB, peakProcMem=%.1fMB]",
+                                telemetry.durationMs, telemetry.peakCpuLoad,
+                                telemetry.peakHeapMemoryMb, telemetry.peakProcessMemoryMb));
             }
         } catch (Exception e) {
             e.printStackTrace();

@@ -12,11 +12,19 @@ public interface SchemaMapper {
             "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
             "seed BIGINT, " +
             "start_time TEXT, " +
+            "end_time TEXT, " +
             "scenario_name TEXT, " +
             "num_stocks INT, " +
             "num_agents INT, " +
             "simulation_days INT, " +
             "steps_per_day INT, " +
+            "duration_ms BIGINT DEFAULT 0, " +
+            "process_cpu_time_ms BIGINT DEFAULT 0, " +
+            "peak_cpu_load REAL DEFAULT 0, " +
+            "avg_cpu_load REAL DEFAULT 0, " +
+            "peak_heap_memory_mb REAL DEFAULT 0, " +
+            "peak_process_memory_mb REAL DEFAULT 0, " +
+            "available_processors INT DEFAULT 0, " +
             "config_json TEXT)")
     void createSimulationMetaTable();
 
@@ -189,6 +197,9 @@ public interface SchemaMapper {
 
     @Update("CREATE INDEX IF NOT EXISTS idx_agent_asset_day ON agent_asset_daily(day)")
     void createIndexAgentAssetDay();
+
+    @Update("CREATE INDEX IF NOT EXISTS idx_agent_asset_agent_day ON agent_asset_daily(agent_id, day)")
+    void createIndexAgentAssetAgentDay();
 
     @Update("CREATE INDEX IF NOT EXISTS idx_agent_asset_active ON agent_asset_daily(day, is_active)")
     void createIndexAgentAssetActive();

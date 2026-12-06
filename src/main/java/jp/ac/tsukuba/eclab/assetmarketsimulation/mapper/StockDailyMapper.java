@@ -61,4 +61,7 @@ public interface StockDailyMapper {
             "WHERE sec.name = #{sectorName} AND sd.day = #{day} " +
             "ORDER BY sd.total_market_cap DESC")
     List<StockDailyEntity> selectBySectorAndDay(@Param("sectorName") String sectorName, @Param("day") int day);
+
+    @Select("SELECT day, stock_id, close, eps, net_assets FROM stock_daily ORDER BY day, stock_id")
+    List<StockDailyEntity> selectAllForValuation();
 }

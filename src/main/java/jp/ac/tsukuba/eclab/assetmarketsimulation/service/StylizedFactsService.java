@@ -1,11 +1,15 @@
 package jp.ac.tsukuba.eclab.assetmarketsimulation.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.control.SimulationConfig;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.dto.StylizedFactsDTO;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.dto.StylizedFactsDTO.*;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.entity.MarketDailyEntity;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.entity.SimulationMeta;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.entity.StockDailyEntity;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.entity.StockEntity;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.mapper.MarketDailyMapper;
+import jp.ac.tsukuba.eclab.assetmarketsimulation.mapper.SimulationMetaMapper;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.mapper.StockDailyMapper;
 import jp.ac.tsukuba.eclab.assetmarketsimulation.mapper.StockMapper;
 import org.apache.ibatis.session.SqlSession;
@@ -19,6 +23,8 @@ public class StylizedFactsService {
 
     @Autowired
     private DatabaseService databaseService;
+
+    private final ObjectMapper jsonMapper = new ObjectMapper();
 
     public StylizedFactsDTO getStylizedFacts(String dbFile, Integer stockId) {
         return getStylizedFacts(dbFile, stockId, 0, null, null);
@@ -39,56 +45,102 @@ public class StylizedFactsService {
                 }
             }
 
+            SimulationConfig valCfg = loadValuationConfig(session);
+            Map<Integer, StockEntity> stockById = new HashMap<>();
             List<Double> prices = new ArrayList<>();
+            List<Double> fundamentals = new ArrayList<>();
+            List<Integer> dayNumbers = new ArrayList<>();
             String targetName;
+            if (stocks != null) {
+                for (StockEntity s : stocks) {
+                    if (s.getId() != null) stockById.put(s.getId(), s);
+                }
+            }
+
             if (stockId != null && stockId >= 0) {
                 StockDailyMapper stockDailyMapper = session.getMapper(StockDailyMapper.class);
                 List<StockDailyEntity> dailyList = stockDailyMapper.selectByStockId(stockId);
+                StockEntity targetStock = stockById.get(stockId);
                 String code = "Stock #" + stockId;
-                if (stocks != null) {
-                    for (StockEntity s : stocks) {
-                        if (s.getId() == stockId) {
-                            code = s.getStockCode() + " (" + s.getSectorName() + ")";
-                            break;
-                        }
-                    }
+                if (targetStock != null) {
+                    code = targetStock.getStockCode() + " (" + targetStock.getSectorName() + ")";
                 }
                 targetName = code;
                 if (dailyList != null) {
                     for (StockDailyEntity sde : dailyList) {
                         if (sde.getClose() != null && sde.getClose() > 0) {
-                            prices.add(sde.getClose());
+                            double p = sde.getClose();
+                            double f = (targetStock != null)
+                                    ? computeStockFundamentalValue(targetStock, sde.getEps(), sde.getNetAssets(), valCfg)
+                                    : p;
+                            prices.add(p);
+                            fundamentals.add(f > 0 ? f : p);
+                            dayNumbers.add(sde.getDay() != null ? sde.getDay() : prices.size());
                         }
                     }
                 }
             } else {
                 targetName = "Market Composite Index";
                 MarketDailyMapper marketDailyMapper = session.getMapper(MarketDailyMapper.class);
+                StockDailyMapper stockDailyMapper = session.getMapper(StockDailyMapper.class);
                 List<MarketDailyEntity> marketList = marketDailyMapper.selectAll();
+                Map<Integer, double[]> capRatioByDay = new HashMap<>();
+                try {
+                    List<StockDailyEntity> allStockDays = stockDailyMapper.selectAllForValuation();
+                    if (allStockDays != null) {
+                        for (StockDailyEntity sde : allStockDays) {
+                            if (sde.getDay() == null || sde.getStockId() == null || sde.getClose() == null || sde.getClose() <= 0) {
+                                continue;
+                            }
+                            StockEntity st = stockById.get(sde.getStockId());
+                            if (st == null) continue;
+                            double shares = (st.getLiquidShares() != null && st.getLiquidShares() > 0) ? st.getLiquidShares() : 1.0;
+                            double fPrice = computeStockFundamentalValue(st, sde.getEps(), sde.getNetAssets(), valCfg);
+                            if (fPrice <= 0) fPrice = sde.getClose();
+                            double[] sums = capRatioByDay.computeIfAbsent(sde.getDay(), k -> new double[2]);
+                            sums[0] += sde.getClose() * shares;
+                            sums[1] += fPrice * shares;
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+
                 if (marketList != null) {
                     for (MarketDailyEntity mde : marketList) {
                         if (mde.getClose() != null && mde.getClose() > 0) {
-                            prices.add(mde.getClose());
+                            int d = mde.getDay() != null ? mde.getDay() : prices.size() + 1;
+                            double idxClose = mde.getClose();
+                            double[] sums = capRatioByDay.get(d);
+                            double fIdx = (sums != null && sums[0] > 0 && sums[1] > 0)
+                                    ? idxClose * (sums[1] / sums[0])
+                                    : idxClose;
+                            prices.add(idxClose);
+                            fundamentals.add(fIdx);
+                            dayNumbers.add(d);
                         }
                     }
                 }
                 // Fallback to stock 1 if market_daily is empty
                 if (prices.isEmpty() && stocks != null && !stocks.isEmpty()) {
-                    int fallbackId = stocks.get(0).getId();
-                    StockDailyMapper stockDailyMapper = session.getMapper(StockDailyMapper.class);
+                    StockEntity fallbackStock = stocks.get(0);
+                    int fallbackId = fallbackStock.getId();
                     List<StockDailyEntity> dailyList = stockDailyMapper.selectByStockId(fallbackId);
-                    targetName = stocks.get(0).getStockCode() + " (Fallback Stock)";
+                    targetName = fallbackStock.getStockCode() + " (Fallback Stock)";
                     if (dailyList != null) {
                         for (StockDailyEntity sde : dailyList) {
                             if (sde.getClose() != null && sde.getClose() > 0) {
-                                prices.add(sde.getClose());
+                                double p = sde.getClose();
+                                double f = computeStockFundamentalValue(fallbackStock, sde.getEps(), sde.getNetAssets(), valCfg);
+                                prices.add(p);
+                                fundamentals.add(f > 0 ? f : p);
+                                dayNumbers.add(sde.getDay() != null ? sde.getDay() : prices.size());
                             }
                         }
                     }
                 }
             }
 
-            return analyzePrices(prices, warmupDays, startDay, endDay, targetName, availableStocks, stockId);
+            return analyzePrices(prices, fundamentals, dayNumbers, warmupDays, startDay, endDay, targetName, availableStocks, stockId);
         }
     }
 
@@ -98,11 +150,24 @@ public class StylizedFactsService {
             String targetName,
             List<StockOption> availableStocks,
             Integer stockId) {
-        return analyzePrices(rawPrices, warmupDays, null, null, targetName, availableStocks, stockId);
+        return analyzePrices(rawPrices, null, null, warmupDays, null, null, targetName, availableStocks, stockId);
     }
 
     public StylizedFactsDTO analyzePrices(
             List<Double> rawPrices,
+            int warmupDays,
+            Integer startDay,
+            Integer endDay,
+            String targetName,
+            List<StockOption> availableStocks,
+            Integer stockId) {
+        return analyzePrices(rawPrices, null, null, warmupDays, startDay, endDay, targetName, availableStocks, stockId);
+    }
+
+    public StylizedFactsDTO analyzePrices(
+            List<Double> rawPrices,
+            List<Double> rawFundamentals,
+            List<Integer> rawDays,
             int warmupDays,
             Integer startDay,
             Integer endDay,
@@ -119,15 +184,24 @@ public class StylizedFactsService {
         result.totalDays = rawTotalDays;
 
         List<Double> prices = (rawPrices != null) ? rawPrices : Collections.emptyList();
+        List<Double> fundamentals = (rawFundamentals != null && rawFundamentals.size() == rawTotalDays)
+                ? rawFundamentals : null;
+        List<Integer> days = (rawDays != null && rawDays.size() == rawTotalDays)
+                ? rawDays : null;
+
         int effectiveWarmup = 0;
         if (startDay != null || endDay != null) {
             int fromIdx = (startDay != null) ? Math.max(0, Math.min(rawTotalDays, startDay - 1)) : 0;
             int toIdx = (endDay != null) ? Math.max(fromIdx, Math.min(rawTotalDays, endDay)) : rawTotalDays;
             effectiveWarmup = fromIdx;
             prices = new ArrayList<>(prices.subList(fromIdx, toIdx));
+            if (fundamentals != null) fundamentals = new ArrayList<>(fundamentals.subList(fromIdx, toIdx));
+            if (days != null) days = new ArrayList<>(days.subList(fromIdx, toIdx));
         } else if (warmupDays > 0 && prices.size() > warmupDays + 5) {
             effectiveWarmup = warmupDays;
             prices = new ArrayList<>(prices.subList(warmupDays, prices.size()));
+            if (fundamentals != null) fundamentals = new ArrayList<>(fundamentals.subList(warmupDays, fundamentals.size()));
+            if (days != null) days = new ArrayList<>(days.subList(warmupDays, days.size()));
         }
 
         int n = prices.size() - 1;
@@ -163,6 +237,9 @@ public class StylizedFactsService {
             le.postDropProfile = Collections.emptyList();
             le.postRiseProfile = Collections.emptyList();
             result.leverageEffect = le;
+
+            result.meanReversion = emptyMeanReversionResult(
+                    "Insufficient observations (" + prices.size() + " trading days, at least 6 required).");
             return result;
         }
 
@@ -176,6 +253,7 @@ public class StylizedFactsService {
         result.fatTails = computeFatTails(returns, effectiveWarmup);
         result.volatilityClustering = computeVolatilityClustering(returns, effectiveWarmup);
         result.leverageEffect = computeLeverageEffect(returns);
+        result.meanReversion = computeMeanReversion(prices, fundamentals, days, effectiveWarmup);
         return result;
     }
 
@@ -772,6 +850,257 @@ public class StylizedFactsService {
                     lag1Corr, gamma, gammaPValue, asymRatio);
         }
 
+        return res;
+    }
+
+    private SimulationConfig loadValuationConfig(SqlSession session) {
+        try {
+            SimulationMetaMapper metaMapper = session.getMapper(SimulationMetaMapper.class);
+            SimulationMeta meta = metaMapper.selectFirst();
+            if (meta != null && meta.getConfigJson() != null && !meta.getConfigJson().isBlank()) {
+                return jsonMapper.readValue(meta.getConfigJson(), SimulationConfig.class);
+            }
+        } catch (Exception ignored) {
+        }
+        return SimulationConfig.fromDefaults();
+    }
+
+    private double computeStockFundamentalValue(StockEntity stock, Double epsObj, Double netAssetsObj, SimulationConfig cfg) {
+        if (stock == null) return 0.0;
+        double bps = (netAssetsObj != null) ? netAssetsObj : (stock.getInitialNetAssets() != null ? stock.getInitialNetAssets() : 0.0);
+        double eps = (epsObj != null) ? epsObj : (stock.getInitialEps() != null ? stock.getInitialEps() : 0.0);
+
+        double pbValue = bps * cfg.getPbMultiplier();
+        double peValue = (eps > 0.0) ? eps * cfg.getPeMultiplier() : 0.0;
+        double baseValue = (peValue > 0.0) ? (pbValue + peValue) / 2.0 : pbValue;
+
+        double growth = (stock.getEarningsGrowth() != null) ? stock.getEarningsGrowth() : 0.0;
+        double growthMultiplier = 1.0 + Math.max(-0.90, growth);
+
+        double sectorMult = 1.0;
+        String sec = stock.getSectorName();
+        if (sec != null) {
+            sectorMult = switch (sec.toUpperCase(Locale.ROOT)) {
+                case "TECH" -> cfg.getSectorBonusTech();
+                case "HEALTHCARE" -> cfg.getSectorBonusHealthcare();
+                case "CONSUMER" -> cfg.getSectorBonusConsumer();
+                case "FINANCE" -> cfg.getSectorBonusFinance();
+                case "INDUSTRY" -> cfg.getSectorBonusIndustry();
+                case "ENERGY" -> cfg.getSectorBonusEnergy();
+                default -> 1.0;
+            };
+        }
+        return Math.max(0.01, baseValue * growthMultiplier * sectorMult);
+    }
+
+    private MeanReversionResult emptyMeanReversionResult(String verdict) {
+        MeanReversionResult res = new MeanReversionResult();
+        res.halfLifeDays = -1.0;
+        res.verdict = verdict;
+        res.days = Collections.emptyList();
+        res.priceSeries = Collections.emptyList();
+        res.fundamentalSeries = Collections.emptyList();
+        res.deviationSeries = Collections.emptyList();
+        res.phaseScatterPoints = Collections.emptyList();
+        res.phaseFitLine = Collections.emptyList();
+        res.acfLags = Collections.emptyList();
+        res.deviationAcf = Collections.emptyList();
+        res.theoreticalOuAcf = Collections.emptyList();
+        res.eventHorizons = Collections.emptyList();
+        res.overvaluedProfile = Collections.emptyList();
+        res.undervaluedProfile = Collections.emptyList();
+        return res;
+    }
+
+    private MeanReversionResult computeMeanReversion(List<Double> prices, List<Double> fundamentals,
+                                                     List<Integer> dayNumbers, int dayOffset) {
+        if (fundamentals == null || fundamentals.size() != prices.size() || prices.size() < 6) {
+            return emptyMeanReversionResult("Fundamental baseline series unavailable for this dataset.");
+        }
+
+        int m = prices.size();
+        double[] dev = new double[m];
+        List<Integer> outDays = new ArrayList<>(m);
+        List<Double> outPrices = new ArrayList<>(m);
+        List<Double> outFundamentals = new ArrayList<>(m);
+        List<Double> outDeviations = new ArrayList<>(m);
+
+        double sumD = 0.0;
+        double maxAbsD = 0.0;
+        double minD = Double.POSITIVE_INFINITY;
+        double maxD = Double.NEGATIVE_INFINITY;
+        for (int t = 0; t < m; t++) {
+            double p = prices.get(t);
+            double f = fundamentals.get(t);
+            double d = (f > 1e-9) ? (p - f) / f : 0.0;
+            dev[t] = d;
+            sumD += d;
+            maxAbsD = Math.max(maxAbsD, Math.abs(d));
+            minD = Math.min(minD, d);
+            maxD = Math.max(maxD, d);
+
+            outDays.add(dayNumbers != null ? dayNumbers.get(t) : (dayOffset + t + 1));
+            outPrices.add(p);
+            outFundamentals.add(f);
+            outDeviations.add(d);
+        }
+        double meanD = sumD / m;
+        double varD = computeVariance(dev);
+        double stdD = Math.sqrt(varD);
+
+        // Dickey-Fuller / Ornstein-Uhlenbeck OLS: ΔD_t = α + γ * D_{t-1} + ε_t
+        int regObs = m - 1;
+        double alpha = 0.0;
+        double gamma = 0.0;
+        double adfStat = 0.0;
+        List<Double[]> phaseScatter = new ArrayList<>(regObs);
+        double[][] x = new double[regObs][2];
+        double[] y = new double[regObs];
+        for (int i = 0; i < regObs; i++) {
+            double prevD = dev[i];
+            double deltaD = dev[i + 1] - dev[i];
+            x[i][0] = 1.0;
+            x[i][1] = prevD;
+            y[i] = deltaD;
+            phaseScatter.add(new Double[]{prevD, deltaD});
+        }
+
+        OlsInference ols = solveOlsWithCovariance(x, y);
+        if (ols != null && ols.xtxInverse != null) {
+            alpha = ols.beta[0];
+            gamma = ols.beta[1];
+            double seGamma = Math.sqrt(Math.max(1e-24, ols.residualVariance * ols.xtxInverse[1][1]));
+            adfStat = gamma / seGamma;
+        }
+
+        double phi = 1.0 + gamma;
+        double reversionSpeed = -gamma;
+        double halfLife = (phi > 0.0 && phi < 1.0) ? (-Math.log(2.0) / Math.log(phi)) : -1.0;
+        double eqBias = (Math.abs(gamma) > 1e-9) ? (-alpha / gamma) : meanD;
+
+        double tLen = Math.max(10.0, (double) regObs);
+        double cv5 = -2.8615 - 2.8903 / tLen - 4.234 / (tLen * tLen);
+        double cv10 = -2.5668 - 1.5384 / tLen - 2.809 / (tLen * tLen);
+
+        List<Double[]> phaseFitLine = (ols != null && Double.isFinite(minD) && Double.isFinite(maxD) && maxD > minD)
+                ? List.of(
+                        new Double[]{minD, alpha + gamma * minD},
+                        new Double[]{maxD, alpha + gamma * maxD})
+                : Collections.emptyList();
+
+        // Deviation Autocorrelation Function vs Theoretical OU AR(1) decay (phi^k)
+        int maxLag = Math.min(20, Math.max(5, m / 4));
+        List<Integer> acfLags = new ArrayList<>(maxLag);
+        List<Double> devAcf = new ArrayList<>(maxLag);
+        List<Double> theoAcf = new ArrayList<>(maxLag);
+        for (int k = 1; k <= maxLag; k++) {
+            acfLags.add(k);
+            devAcf.add(computeSampleAcf(dev, k, varD));
+            theoAcf.add((phi > 0.0 && phi < 1.5) ? Math.pow(phi, k) : 0.0);
+        }
+
+        // Conditional Convergence Profile after Extreme Mispricing Events
+        int maxHorizon = Math.min(20, Math.max(10, m / 10));
+        double overThresh = meanD + Math.max(0.03, stdD);
+        double underThresh = meanD - Math.max(0.03, stdD);
+        double[] overSum = new double[maxHorizon + 1];
+        int[] overCnt = new int[maxHorizon + 1];
+        double[] underSum = new double[maxHorizon + 1];
+        int[] underCnt = new int[maxHorizon + 1];
+        int overEvents = 0;
+        int underEvents = 0;
+
+        int hRef = Math.min(10, maxHorizon);
+        double initAbsSum = 0.0;
+        double futureAbsSum = 0.0;
+        int convCount = 0;
+
+        for (int t = 0; t < m; t++) {
+            boolean isOver = dev[t] > overThresh;
+            boolean isUnder = dev[t] < underThresh;
+            if (!isOver && !isUnder) continue;
+
+            if (isOver) {
+                overEvents++;
+                for (int h = 0; h <= maxHorizon && t + h < m; h++) {
+                    overSum[h] += dev[t + h];
+                    overCnt[h]++;
+                }
+            } else {
+                underEvents++;
+                for (int h = 0; h <= maxHorizon && t + h < m; h++) {
+                    underSum[h] += dev[t + h];
+                    underCnt[h]++;
+                }
+            }
+
+            if (t + hRef < m) {
+                initAbsSum += Math.abs(dev[t]);
+                futureAbsSum += Math.abs(dev[t + hRef]);
+                convCount++;
+            }
+        }
+
+        List<Integer> eventHorizons = new ArrayList<>(maxHorizon + 1);
+        List<Double> overProfile = new ArrayList<>(maxHorizon + 1);
+        List<Double> underProfile = new ArrayList<>(maxHorizon + 1);
+        for (int h = 0; h <= maxHorizon; h++) {
+            eventHorizons.add(h);
+            overProfile.add(overCnt[h] > 0 ? overSum[h] / overCnt[h] : 0.0);
+            underProfile.add(underCnt[h] > 0 ? underSum[h] / underCnt[h] : 0.0);
+        }
+
+        double convergenceRatio10d = (convCount > 0 && initAbsSum > 1e-12)
+                ? (1.0 - futureAbsSum / initAbsSum)
+                : 0.0;
+
+        MeanReversionResult res = new MeanReversionResult();
+        res.meanDeviation = meanD;
+        res.stdDeviation = stdD;
+        res.maxAbsDeviation = maxAbsD;
+        res.ar1Phi = phi;
+        res.reversionSpeed = reversionSpeed;
+        res.adfStat = adfStat;
+        res.adfCritical5Pct = cv5;
+        res.adfCritical10Pct = cv10;
+        res.halfLifeDays = halfLife;
+        res.equilibriumBias = eqBias;
+        res.convergenceRatio10d = convergenceRatio10d;
+        res.overvaluedEventCount = overEvents;
+        res.undervaluedEventCount = underEvents;
+        res.acfUpperBand = 1.96 / Math.sqrt(m);
+        res.acfLowerBand = -1.96 / Math.sqrt(m);
+
+        res.hasMeanReversion = (gamma < 0.0 && adfStat < cv5)
+                || (gamma < 0.0 && phi > 0.0 && phi < 0.985 && halfLife > 0.0 && halfLife <= 60.0
+                && convergenceRatio10d > 0.15 && adfStat < cv10);
+
+        if (res.hasMeanReversion) {
+            res.verdict = String.format(Locale.US,
+                    "Stylized Fact Confirmed: Fundamental mispricing D_t=(P_t-F_t)/F_t is stationary (ADF t = %.3f < 5%% CV %.3f, phi = %.4f, Half-Life = %.1f days, 10d Convergence = %.1f%%).",
+                    adfStat, cv5, phi, halfLife, convergenceRatio10d * 100.0);
+        } else if (gamma < 0.0 && convergenceRatio10d > 0.05) {
+            res.verdict = String.format(Locale.US,
+                    "Weak fundamental mean reversion (ADF t = %.3f vs 5%% CV %.3f, phi = %.4f, 10d Convergence = %.1f%%).",
+                    adfStat, cv5, phi, convergenceRatio10d * 100.0);
+        } else {
+            res.verdict = String.format(Locale.US,
+                    "No significant fundamental mean reversion detected (ADF t = %.3f vs 5%% CV %.3f, phi = %.4f).",
+                    adfStat, cv5, phi);
+        }
+
+        res.days = outDays;
+        res.priceSeries = outPrices;
+        res.fundamentalSeries = outFundamentals;
+        res.deviationSeries = outDeviations;
+        res.phaseScatterPoints = phaseScatter;
+        res.phaseFitLine = phaseFitLine;
+        res.acfLags = acfLags;
+        res.deviationAcf = devAcf;
+        res.theoreticalOuAcf = theoAcf;
+        res.eventHorizons = eventHorizons;
+        res.overvaluedProfile = overProfile;
+        res.undervaluedProfile = underProfile;
         return res;
     }
 

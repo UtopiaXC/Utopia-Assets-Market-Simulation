@@ -9,6 +9,11 @@ export interface SimulationFile {
     lastModified: number
     size: number
     days?: number
+    numAgents?: number
+    durationMs?: number
+    peakCpuLoad?: number
+    peakHeapMemoryMb?: number
+    peakProcessMemoryMb?: number
 }
 
 export interface SimulationEventItem {
@@ -36,11 +41,19 @@ export interface SimulationMetaInfo {
     id?: number
     seed?: number
     startTime?: string
+    endTime?: string
     scenarioName?: string
     numStocks?: number
     numAgents?: number
     simulationDays?: number
     stepsPerDay?: number
+    durationMs?: number
+    processCpuTimeMs?: number
+    peakCpuLoad?: number
+    avgCpuLoad?: number
+    peakHeapMemoryMb?: number
+    peakProcessMemoryMb?: number
+    availableProcessors?: number
 }
 
 export const useSimulationStore = defineStore('simulation', () => {

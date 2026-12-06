@@ -58,6 +58,22 @@ function fmtRaw(v: any): string {
   return String(v)
 }
 
+function fmtDuration(ms: any): string {
+  if (ms === null || ms === undefined || isNaN(Number(ms)) || Number(ms) <= 0) return '-'
+  const totalSec = Number(ms) / 1000
+  if (totalSec < 60) return `${totalSec.toFixed(2)} s`
+  const mins = Math.floor(totalSec / 60)
+  const secs = (totalSec % 60).toFixed(1)
+  return `${mins}m ${secs}s`
+}
+
+function fmtMb(mb: any): string {
+  if (mb === null || mb === undefined || isNaN(Number(mb)) || Number(mb) <= 0) return '-'
+  const val = Number(mb)
+  if (val >= 1024) return `${(val / 1024).toFixed(2)} GB`
+  return `${val.toFixed(1)} MB`
+}
+
 const eventColumns = [
   { title: 'Day', key: 'day', width: 70, sorter: (a: any, b: any) => a.day - b.day },
   {
@@ -135,6 +151,20 @@ const configGroups = computed<ConfigGroup[]>(() => {
   if (!c) return []
 
   return [
+    {
+      title: '0. Process Execution & Resource Telemetry',
+      items: [
+        { label: 'Total Wall Time', value: fmtDuration(props.meta?.durationMs) },
+        { label: 'Process CPU Time', value: fmtDuration(props.meta?.processCpuTimeMs) },
+        { label: 'Peak Process CPU', value: props.meta?.peakCpuLoad !== undefined && props.meta?.peakCpuLoad !== null ? `${Number(props.meta.peakCpuLoad).toFixed(1)}%` : '-' },
+        { label: 'Avg Process CPU', value: props.meta?.avgCpuLoad !== undefined && props.meta?.avgCpuLoad !== null ? `${Number(props.meta.avgCpuLoad).toFixed(1)}%` : '-' },
+        { label: 'Peak Heap Memory', value: fmtMb(props.meta?.peakHeapMemoryMb) },
+        { label: 'Peak Process Memory', value: fmtMb(props.meta?.peakProcessMemoryMb) },
+        { label: 'Logical CPU Cores', value: fmtRaw(props.meta?.availableProcessors) },
+        { label: 'Start Time', value: fmtRaw(props.meta?.startTime) },
+        { label: 'End Time', value: fmtRaw(props.meta?.endTime) }
+      ]
+    },
     {
       title: '1. Market & Runtime',
       items: [
